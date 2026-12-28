@@ -545,7 +545,7 @@ function render() {
   if (pop && ui.view !== pop.view) closePort();
   binds = []; onResize = null; hideTip(); closeMenu();
   const scroll = $('#rack')?.scrollLeft || 0;
-  $('#tabs').replaceChildren(...Object.entries(VIEWS).map(([k, [t]]) => h('button', { type: 'button', 'aria-current': ui.view === k && 'page', onclick: () => { if (k === 'vault') { vlt.q = ''; vlt.only = null; } ui.view = k; render(); scrollTo(0, 0); } }, navIcon(k), t, k === 'server' && navBadge())));
+  $('#tabs').replaceChildren(...Object.entries(VIEWS).map(([k, [t]]) => h('button', { type: 'button', 'aria-current': ui.view === k && 'page', onclick: () => { if (k === 'vault') { vlt.q = ''; vlt.only = null; vlt.open = null; vlt.type = 'all'; vlt.page = 0; } ui.view = k; render(); scrollTo(0, 0); } }, navIcon(k), t, k === 'server' && navBadge())));
   const sample = db.servers.some(s => s.sample) || db.vlans.some(v => v.sample) || db.switches.some(s => Object.values(s.ports).some(p => p.sample));
   $('#banner').replaceChildren(...(sample ? [h('span', {}, 'Data VLAN, server, dan VM berlabel "contoh" bukan data asli dan tidak di-ping.'), h('button.btn', { type: 'button', onclick: () => openForm('Hapus semua data contoh?', [h('p', {}, 'VLAN, server, dan VM contoh dihapus. Port yang diisi data contoh menjadi Non-active.')], () => api('DELETE', 'samples'), { ok: 'Hapus data contoh' }) }, 'Hapus data contoh')] : []));
   $('#view').replaceChildren(...VIEWS[ui.view][1]());

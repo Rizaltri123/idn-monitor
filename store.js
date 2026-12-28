@@ -1,6 +1,7 @@
 // Penyimpanan SQLite (bawaan Node, tanpa instalasi).
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
 
 const KEEP_DAYS = 90; // riwayat ping yang disimpan
@@ -22,6 +23,9 @@ module.exports = function open(file, initial) {
   if (!sql.prepare('PRAGMA table_info(ports)').all().some(c => c.name === 'ip')) sql.exec("ALTER TABLE ports ADD COLUMN ip TEXT NOT NULL DEFAULT ''");
   if (!sql.prepare('PRAGMA table_info(servers)').all().some(c => c.name === 'apps')) sql.exec("ALTER TABLE servers ADD COLUMN apps TEXT NOT NULL DEFAULT '[]'");
   if (!sql.prepare('PRAGMA table_info(vms)').all().some(c => c.name === 'app')) sql.exec("ALTER TABLE vms ADD COLUMN app TEXT NOT NULL DEFAULT ''");
+  // ID tetap untuk tiap VM, supaya credential tetap tertaut walau VM ganti nama atau IP.
+  if (!sql.prepare('PRAGMA table_info(vms)').all().some(c => c.name === 'id')) sql.exec("ALTER TABLE vms ADD COLUMN id TEXT NOT NULL DEFAULT ''");
+  const giveIds = () => sql.prepare("SELECT server_id, pos FROM vms WHERE id = ''").all().forEach(v => sql.prepare('UPDATE vms SET id = ? WHERE server_id = ? AND pos = ?').run(crypto.randomUUID(), v.server_id, v.pos));
   sql.exec('CREATE TABLE IF NOT EXISTS reserved (id TEXT PRIMARY KEY, ip_from TEXT NOT NULL, ip_to TEXT NOT NULL, name TEXT NOT NULL, note TEXT)');
   const tx = fn => {
     sql.exec('BEGIN IMMEDIATE');
@@ -30,7 +34,7 @@ module.exports = function open(file, initial) {
   const q = s => sql.prepare(s);
   const ins = {
     sw: q('INSERT INTO switches VALUES (?,?,?,?,?,?,?)'), vlan: q('INSERT INTO vlans VALUES (?,?,?,?)'),
-    srv: q('INSERT INTO servers (id, pos, name, ip, role, os, location, services, sample, apps) VALUES (?,?,?,?,?,?,?,?,?,?)'), vm: q('INSERT INTO vms (server_id, pos, name, ip, os, role, app) VALUES (?,?,?,?,?,?,?)'),
+    srv: q('INSERT INTO servers (id, pos, name, ip, role, os, location, services, sample, apps) VALUES (?,?,?,?,?,?,?,?,?,?)'), vm: q('INSERT INTO vms (server_id, pos, name, ip, os, role, app, id) VALUES (?,?,?,?,?,?,?,?)'),
     port: q('INSERT INTO ports (switch_id, port, status, vlan, server_id, device, note, sample, ip) VALUES (?,?,?,?,?,?,?,?,?)'),
     res: q('INSERT INTO reserved VALUES (?,?,?,?,?)'),
     event: q('INSERT INTO events (at, ip, name, status) VALUES (?,?,?,?)'),
@@ -43,7 +47,7 @@ module.exports = function open(file, initial) {
     db.vlans.forEach(v => ins.vlan.run(v.id, v.name, v.subnet, v.sample ? 1 : 0));
     db.servers.forEach((s, i) => {
       ins.srv.run(s.id, i, s.name, s.ip, s.role, s.os, s.location, JSON.stringify(s.services), s.sample ? 1 : 0, JSON.stringify(s.apps || []));
-      s.vms.forEach((v, j) => ins.vm.run(s.id, j, v.name, v.ip, v.os, v.role, v.app || ''));
+      s.vms.forEach((v, j) => ins.vm.run(s.id, j, v.name, v.ip, v.os, v.role, v.app || '', v.id || crypto.randomUUID()));
     });
     db.switches.forEach((s, i) => {
       ins.sw.run(s.id, i, s.name, s.unit ?? null, s.model, s.ip, s.size);
@@ -71,7 +75,7 @@ module.exports = function open(file, initial) {
     vlans: q('SELECT * FROM vlans ORDER BY id').all().map(v => flag({ id: v.id, name: v.name, subnet: v.subnet }, v.sample)),
     servers: q('SELECT * FROM servers ORDER BY pos').all().map(s => flag({
       id: s.id, name: s.name, ip: s.ip, role: s.role, os: s.os, location: s.location, services: JSON.parse(s.services), apps: JSON.parse(s.apps),
-      vms: q('SELECT name, ip, os, role, app FROM vms WHERE server_id = ? ORDER BY pos').all(s.id).map(v => ({ ...v })),
+      vms: q('SELECT id, name, ip, os, role, app FROM vms WHERE server_id = ? ORDER BY pos').all(s.id).map(v => ({ ...v })),
     }, s.sample)).map(homeless),
   });
   // Data awal hanya diisi sekali, jadi menghapus semua switch tidak memunculkannya lagi.
@@ -92,6 +96,8 @@ module.exports = function open(file, initial) {
       q("INSERT INTO settings VALUES ('ports_v2', '1')").run();
     });
   }
+
+  giveIds();
 
   const up24 = q('SELECT SUM(ok) ok, SUM(ok + fail) n FROM ping_minute WHERE ip = ? AND minute >= ?');
   const hist = q(`SELECT minute - minute % CAST(? AS INTEGER) AS m, SUM(ok) ok, SUM(fail) fail, SUM(sum_ms) / NULLIF(SUM(ok), 0) AS avg, MAX(max_ms) AS max

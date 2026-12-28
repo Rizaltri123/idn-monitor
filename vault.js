@@ -71,12 +71,15 @@ module.exports = function vault(sql) {
   }
   const open = (key, r) => JSON.parse(unseal(key, r.secret, r.id).toString('utf8'));
   // Kolom yang boleh terbaca tanpa kunci, sesuai visibility. Password tidak pernah termasuk.
-  const publicPart = (v, c) => v === 'hidden' ? null : JSON.stringify({ title: c.title, serverId: c.serverId, kind: c.kind, ...(v === 'open' ? { username: c.username, url: c.url } : {}) });
+  const publicPart = (v, c) => v === 'hidden' ? null : JSON.stringify({ title: c.title, serverId: c.serverId, vmId: c.vmId, kind: c.kind, port: c.port, ...(v === 'open' ? { username: c.username, url: c.url } : {}) });
 
   function put(key, id, body, old) {
     const t = (k, max = 200) => String(body[k] ?? '').trim().slice(0, max);
     const c = { title: t('title'), serverId: t('serverId') || null, kind: t('kind', 60), username: t('username'), url: t('url', 500), note: t('note', 1000),
       password: String(body.password ?? '').slice(0, 1000) || old?.password || '' };
+    c.vmId = c.serverId && t('vmId') || null;
+    c.port = t('port') ? Number(t('port')) : null;
+    if (c.port !== null && !(Number.isInteger(c.port) && c.port >= 1 && c.port <= 65535)) throw new VaultError('Port harus angka 1 sampai 65535');
     if (!c.title) throw new VaultError('Nama credential wajib diisi');
     if (!c.password) throw new VaultError('Password wajib diisi');
     if (!VIS.includes(body.visibility)) throw new VaultError('Visibility tidak valid');

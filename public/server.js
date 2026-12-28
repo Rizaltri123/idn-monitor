@@ -39,7 +39,7 @@ function openVm(s, i) {
   const err = h('p.err', { role: 'alert' });
   const form = h('form', {},
     h('div.pophead', {}, h('div', {}, h('b', {}, blank ? 'Tambah VM' : v.name), h('span.soft', {}, `${app} di ${s.name}`)), h('button.x', { type: 'button', 'aria-label': 'Tutup', onclick: () => closePort(true) }, '×')),
-    !blank && h('div.popinfo.row', {}, statusEl(v.ip, s.sample), !s.sample && v.ip && h('button.linkish', { type: 'button', onclick: () => { closePort(); detail(s, v.ip); } }, 'Riwayat')),
+    !blank && h('div.popinfo.row', {}, statusEl(v.ip, s.sample), h('button.linkish', { type: 'button', onclick: () => { closePort(); goVault(s, v); } }, 'Credential'), !s.sample && v.ip && h('button.linkish', { type: 'button', onclick: () => { closePort(); detail(s, v.ip); } }, 'Riwayat')),
     s.sample && h('p.warn', {}, 'Ini server contoh. Setelah disimpan, server ini dianggap asli.'),
     field('Nama VM', 'name', v?.name, { required: true, placeholder: 'VM-FILE' }), ipField(v?.ip, s.ip),
     hinted('Sistem', 'os', v?.os, { placeholder: 'Windows Server 2022' }, OS_HINT), hinted('Fungsi', 'role', v?.role, { placeholder: 'File server' }),
@@ -50,7 +50,7 @@ function openVm(s, i) {
   me.save = async () => {
     if (!form.reportValidity()) return false;
     const d = { app, ...Object.fromEntries(new FormData(form)) };
-    try { await saveVms(s.id, vms => { if (blank) vms.push(d); else vms[findVm(vms, v)] = d; }); me.dirty = false; return true; }
+    try { await saveVms(s.id, vms => { if (blank) vms.push(d); else vms[findVm(vms, v)] = { ...d, id: v.id }; }); me.dirty = false; return true; }
     catch (e) { err.textContent = e.message; return false; }
   };
   const submit = async more => {
@@ -67,7 +67,7 @@ function openVm(s, i) {
 }
 // VM dicari ulang dari data terbaru, karena pengguna lain bisa saja mengubahnya lebih dulu.
 function findVm(vms, v) {
-  const i = vms.findIndex(x => x.name === v.name && x.ip === v.ip);
+  const i = vms.findIndex(x => x.id === v.id && x.name === v.name && x.ip === v.ip);
   if (i < 0) throw new Error('VM ini sudah diubah pengguna lain. Tutup lalu buka lagi.');
   return i;
 }
@@ -146,7 +146,7 @@ function editServer(s) {
 /* ---------- gambar server ---------- */
 function vmSlot(s, v, i, far) {
   const b = h('button.slot', { type: 'button', 'data-vm': `${s.id}:${i}`, 'aria-haspopup': 'dialog', onclick: () => switchVm(s.id, i),
-    oncontextmenu: e => { if (pop?.dirty) return e.preventDefault(); closePort(); openMenu(e, v.name, [['Ubah VM', () => openVm(s, i)], !s.sample && v.ip && ['Riwayat', () => detail(s, v.ip)], ['Hapus VM', () => deleteVm(s.id, v), 'danger']]); } },
+    oncontextmenu: e => { if (pop?.dirty) return e.preventDefault(); closePort(); openMenu(e, v.name, [['Ubah VM', () => openVm(s, i)], ['Credential', () => goVault(s, v)], !s.sample && v.ip && ['Riwayat', () => detail(s, v.ip)], ['Hapus VM', () => deleteVm(s.id, v), 'danger']]); } },
     h('b', {}, v.name), h('span.num', {}, v.ip || 'IP belum diisi'), h('small', {}, [v.role, v.os].filter(Boolean).join(', ')), far && h('small.at', {}, `${s.name}, ${v.app}`));
   if (pop?.vm === `${s.id}:${i}`) b.classList.add('sel');
   bind(() => { const st = statusOf(v.ip, s.sample); b.classList.toggle('up', st.c === 'up'); b.classList.toggle('down', st.c === 'down'); b.title = st.t; });

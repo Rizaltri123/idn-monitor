@@ -121,7 +121,8 @@ function cleanSwitch(b, old) {
   const ports = Object.fromEntries(Array.from({ length: size }, (_, i) => [i + 1, old?.ports[i + 1] || emptyPort()]));
   return { id: old?.id || crypto.randomUUID(), name, unit, model: text(b.model), ip: host(b.ip), size, ports };
 }
-function cleanServer(b, id) {
+function cleanServer(b, id, old) {
+  const ids = new Set((old?.vms || []).map(v => v.id)); // hanya ID VM milik server ini yang boleh dipakai lagi
   const name = text(b.name);
   if (!name) throw new Bad('Nama server wajib diisi');
   const apps = (Array.isArray(b.apps) ? b.apps : []).slice(0, 40).map(a => ({ name: text(a?.name, 60), vm: a?.vm === true }));
@@ -134,7 +135,7 @@ function cleanServer(b, id) {
       const n = text(v.name);
       if (!n) throw new Bad('Nama VM wajib diisi');
       if (!apps.some(a => a.vm && a.name === v.app)) throw new Bad(`VM "${n}" harus berada di aplikasi virtualisasi seperti Hyper-V atau VMware`);
-      return { name: n, ip: host(v.ip), os: text(v.os), role: text(v.role), app: v.app };
+      return { id: ids.delete(v.id) ? v.id : crypto.randomUUID(), name: n, ip: host(v.ip), os: text(v.os), role: text(v.role), app: v.app };
     }),
   };
 }
@@ -313,8 +314,12 @@ async function vaultRoute(method, [, action, id], b, token) {
   if (r === 'POST reveal') return vault.reveal(token, id);
   if (r === 'POST export') {
     const pw = b.includePasswords === true, list = await vault.exportAll(b.password, pw);
-    return xlsx([{ name: 'Credential', head: ['Nama', 'Jenis', 'Server', 'IP server', 'Username', ...(pw ? ['Password'] : []), 'Alamat', 'Catatan', 'Visibility'],
-      rows: list.map(c => [c.title, c.kind, serverName(c.serverId), db.servers.find(s => s.id === c.serverId)?.ip, c.username, ...(pw ? [c.password] : []), c.url, c.note, VISIBILITY[c.visibility]]) }]);
+    return xlsx([{ name: 'Credential', head: ['Nama', 'Jenis akses', 'Perangkat', 'Tipe', 'IP address', 'Port', 'Username', ...(pw ? ['Password'] : []), 'Alamat khusus', 'Port switch', 'Catatan', 'Visibility'],
+      rows: list.map(c => {
+        const s = db.servers.find(x => x.id === c.serverId), v = c.vmId && s?.vms.find(x => x.id === c.vmId), t = c.vmId ? v : s;
+        const sw = t ? db.switches.flatMap(w => Object.entries(w.ports).filter(([, p]) => p.serverId === s.id).map(([n]) => `${w.name}${w.unit ? ` unit ${w.unit}` : ''} port ${n}`)).join(', ') : '';
+        return [c.title, c.kind, t ? t.name : c.serverId ? 'Sudah dihapus' : '', v ? `VM di ${s.name}, ${v.app}` : t ? 'Physical server' : '', t?.ip, c.port, c.username, ...(pw ? [c.password] : []), c.url, sw, c.note, VISIBILITY[c.visibility]];
+      }) }]);
   }
   return null;
 }
@@ -347,7 +352,7 @@ async function mutate(method, parts, b) {
   } else if (route === 'PUT servers') {
     const i = db.servers.findIndex(s => s.id === id);
     if (i < 0) throw new Bad('Server tidak ditemukan');
-    const s = cleanServer(b, id);
+    const s = cleanServer(b, id, db.servers[i]);
     assertServerIps(s, db.servers[i]);
     db.servers[i] = s;
   } else if (route === 'DELETE servers') {

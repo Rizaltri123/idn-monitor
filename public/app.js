@@ -402,7 +402,7 @@ function openPort(sw, n, anchor) {
     h('div.pophead', {}, h('div', {}, h('b', {}, blank ? `Tambah ke port ${n}` : `Port ${n}`), h('span.soft', {}, swLabel(sw))), h('button.x', { type: 'button', 'aria-label': 'Tutup', onclick: () => closePort(true) }, '×')),
     !blank && st.el,
     link.el,
-    s && h('div.popinfo', {}, h('div.row', {}, h('button.linkish', { type: 'button', onclick: () => { closePort(); detail(s); } }, s.ip || s.name), statusEl(s.ip, s.sample)), s.vms.length > 0 && h('div.soft', {}, `VM: ${s.vms.map(v => v.name).join(', ')}`)),
+    s && h('div.popinfo', {}, h('div.row', {}, h('button.linkish', { type: 'button', onclick: () => { closePort(); detail(s); } }, s.ip || s.name), h('button.linkish', { type: 'button', onclick: () => { closePort(); goVault(s); } }, 'Credential'), statusEl(s.ip, s.sample)), s.vms.length > 0 && h('div.soft', {}, `VM: ${s.vms.map(v => v.name).join(', ')}`)),
     field('VLAN', 'vlan', p.vlan, { type: 'number', min: 1, max: 4094, placeholder: 'Nomor VLAN', list: 'vlan-list' }), h('datalist', { id: 'vlan-list' }, db.vlans.map(v => h('option', { value: v.id }, v.name))),
     h('div.f', {}, h('div.row', {}, h('label', { for: 'pop-ip' }, 'IP address'), find), ipIn),
     field('Catatan', 'note', p.note), err,
@@ -545,7 +545,7 @@ function render() {
   if (pop && ui.view !== pop.view) closePort();
   binds = []; onResize = null; hideTip(); closeMenu();
   const scroll = $('#rack')?.scrollLeft || 0;
-  $('#tabs').replaceChildren(...Object.entries(VIEWS).map(([k, [t]]) => h('button', { type: 'button', 'aria-current': ui.view === k && 'page', onclick: () => { if (k === 'vault') vlt.q = ''; ui.view = k; render(); scrollTo(0, 0); } }, navIcon(k), t, k === 'server' && navBadge())));
+  $('#tabs').replaceChildren(...Object.entries(VIEWS).map(([k, [t]]) => h('button', { type: 'button', 'aria-current': ui.view === k && 'page', onclick: () => { if (k === 'vault') { vlt.q = ''; vlt.only = null; } ui.view = k; render(); scrollTo(0, 0); } }, navIcon(k), t, k === 'server' && navBadge())));
   const sample = db.servers.some(s => s.sample) || db.vlans.some(v => v.sample) || db.switches.some(s => Object.values(s.ports).some(p => p.sample));
   $('#banner').replaceChildren(...(sample ? [h('span', {}, 'Data VLAN, server, dan VM berlabel "contoh" bukan data asli dan tidak di-ping.'), h('button.btn', { type: 'button', onclick: () => openForm('Hapus semua data contoh?', [h('p', {}, 'VLAN, server, dan VM contoh dihapus. Port yang diisi data contoh menjadi Non-active.')], () => api('DELETE', 'samples'), { ok: 'Hapus data contoh' }) }, 'Hapus data contoh')] : []));
   $('#view').replaceChildren(...VIEWS[ui.view][1]());

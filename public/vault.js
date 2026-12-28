@@ -1,7 +1,7 @@
 'use strict';
 /* ---------- halaman credential ----------
    Kunci sesi hanya disimpan di memori halaman ini: refresh atau tutup tab = terkunci lagi. */
-const vlt = { token: '', data: null, shown: null, timer: 0, hide: 0, q: '' };
+const vlt = { token: '', data: null, shown: null, timer: 0, hide: 0, q: '', only: null };
 const VIS_LABEL = { open: 'Terbuka', locked: 'Terkunci', hidden: 'Tersembunyi' };
 const SHOW_SECONDS = 20;
 
@@ -41,27 +41,78 @@ async function reveal(id) {
   vlt.hide = setTimeout(() => { vlt.shown = null; if (ui.view === 'vault') render(); }, SHOW_SECONDS * 1000);
   await loadVault();
 }
+function flashCopied(b) { if (b) { b.textContent = 'Tersalin'; setTimeout(() => { b.textContent = 'Salin'; }, 1500); } }
+async function copyText(text, btn) {
+  try { await navigator.clipboard.writeText(text); flashCopied(btn); } catch { showNote('Browser menolak menyalin. Blok teksnya lalu tekan Ctrl+C.'); }
+}
 async function copySecret(id, btn) {
   const r = await vapi('POST', '/reveal/' + id);
   await navigator.clipboard.writeText(r.password);
-  // Tabel bisa sudah digambar ulang setelah membuka kunci, jadi cari tombolnya lagi.
-  const b = btn.isConnected ? btn : document.querySelector(`[data-copy="${id}"]`);
-  if (b) { b.textContent = 'Tersalin'; setTimeout(() => { b.textContent = 'Salin'; }, 1500); }
+  // Kartu bisa sudah digambar ulang setelah membuka kunci, jadi cari tombolnya lagi.
+  flashCopied(btn.isConnected ? btn : document.querySelector(`[data-copy="${id}"]`));
 }
-function editCredential(c, serverId) {
+
+/* ---------- perangkat yang ditautkan ---------- */
+const ACCESS = [['Remote Desktop', 3389], ['SSH', 22], ['Web HTTPS', 443], ['Web HTTP', 80], ['SQL Server', 1433], ['MySQL', 3306], ['PostgreSQL', 5432], ['Oracle', 1521], ['VNC', 5900], ['FTP', 21]];
+const targetKey = (serverId, vmId) => vmId ? `${serverId}|${vmId}` : serverId || '';
+// Data perangkat selalu dibaca dari halaman server, jadi IP-nya ikut berubah kalau diganti di sana.
+function targetOf({ serverId, vmId }) {
+  const s = serverById(serverId), v = vmId ? s?.vms.find(x => x.id === vmId) : null;
+  if (!s || (vmId && !v)) return null;
+  return { s, v, key: targetKey(s.id, v?.id), name: (v || s).name, ip: (v || s).ip, os: (v || s).os, role: (v || s).role, place: v ? `VM di ${s.name}, ${v.app}` : 'Physical server' };
+}
+function addressOf(c, t) {
+  const host = c.url || t?.ip;
+  if (!host || host.includes('://')) return host || '';
+  const web = { 'Web HTTPS': ['https', 443], 'Web HTTP': ['http', 80] }[c.kind];
+  const port = c.port && c.port !== web?.[1] && !host.includes(':') ? ':' + c.port : '';
+  return (web ? web[0] + '://' : '') + host + port;
+}
+function machineHead(t, side) {
+  const facts = t && [t.role, t.os, !t.v && t.s.location].filter(Boolean).join(', ');
+  const links = t ? portsOf(t.s.id) : [];
+  return h('div.chassis', {}, !t ? h('div.kbadge', { 'aria-hidden': 'true' }, lockIcon(false)) : t.v ? h('div.kbadge', { 'aria-hidden': 'true' }, 'VM') : bayArt(),
+    h('div.who', {}, h('h3', {}, t ? t.name : 'Tidak terkait server', ' ', t && tag(t.s)),
+      t && h('div.ip.num', {}, t.ip || 'IP belum diisi'), h('div.facts1', {}, t ? [t.place, facts].filter(Boolean).join('. ') : 'Tidak ditautkan ke server atau VM.'),
+      links.length > 0 && h('div.chips.plugs', {}, t.v && h('span.facts1', {}, `Lewat ${t.s.name}:`), links.map(l => { const vl = l.sw.ports[l.n].vlan; return h('button', { type: 'button', title: 'Lihat di switch', onclick: () => { dlg.close(); goPort(l.sw, l.n); } }, `${swLabel(l.sw)} port ${l.n}${vl ? `, VLAN ${vl}` : ''}`); }))),
+    h('div.side', {}, t && statusEl(t.ip, t.s.sample), side));
+}
+function editCredential(c, preset) {
   withUnlock(() => {
     const cur = c && (vlt.data.items.find(x => x.id === c.id) || c);
     const pw = h('input', { name: 'password', type: 'password', autocomplete: 'new-password', required: !cur });
-    openForm(cur ? `Edit ${cur.title}` : 'Tambah credential', [
-      h('div.two', {}, field('Nama', 'title', cur?.title, { required: true, placeholder: 'Contoh: Admin SRV-DB' }), select('Server', 'serverId', cur?.serverId || serverId || '', [['', 'Tidak terkait server'], ...db.servers.map(s => [s.id, s.name])])),
+    const head = h('div.formtop'), start = cur ? (targetOf(cur) ? targetKey(cur.serverId, cur.vmId) : '') : preset || '';
+    const target = h('select', { name: 'target' }, h('option', { value: '' }, 'Tidak terkait server'), db.servers.map(s => h('optgroup', { label: s.name },
+      h('option', { value: s.id }, `${s.name}, physical server${s.ip ? ` (${s.ip})` : ''}`), s.vms.map(v => h('option', { value: targetKey(s.id, v.id) }, `${v.name}, VM ${v.app}${v.ip ? ` (${v.ip})` : ''}`)))));
+    target.value = start;
+    const kinds = [['', 'Lainnya'], ...ACCESS.map(([k]) => [k, k])];
+    if (cur?.kind && !kinds.some(([k]) => k === cur.kind)) kinds.push([cur.kind, cur.kind]);
+    const kind = select('Jenis akses', 'kind', cur?.kind || '', kinds), port = field('Port', 'port', cur?.port, { type: 'number', min: 1, max: 65535, placeholder: '3389' });
+    const url = field('Alamat khusus', 'url', cur?.url, { placeholder: 'Contoh: https://portal.kantor' }), hint = h('small'), portIn = port.querySelector('input'), kindIn = kind.querySelector('select');
+    url.append(hint);
+    const pick = () => { const [serverId, vmId] = target.value.split('|'); return { serverId, vmId }; };
+    const preview = () => {
+      const t = targetOf(pick());
+      head.replaceChildren(machineHead(t));
+      const a = addressOf({ url: url.querySelector('input').value.trim(), kind: kindIn.value, port: +portIn.value || null }, t);
+      hint.textContent = a ? `Dibuka lewat ${a}` : 'Kosongkan untuk memakai IP server atau VM.';
+    };
+    kindIn.addEventListener('change', () => { portIn.value = ACCESS.find(([k]) => k === kindIn.value)?.[1] ?? ''; });
+    openForm(h('h2', {}, cur ? `Edit ${cur.title}` : 'Tambah credential'), [
+      h('label.f', {}, 'Untuk server atau VM', target), head,
+      cur?.serverId && !targetOf(cur) && h('p.warn', {}, 'Server atau VM yang dulu ditautkan sudah dihapus. Pilih penggantinya kalau ada.'),
+      h('div.two', {}, kind, port),
+      field('Nama', 'title', cur?.title, { required: true, placeholder: 'Contoh: Administrator' }),
       h('div.two', {}, field('Username', 'username', cur?.username), h('label.f', {}, 'Password', pw, cur && h('small', {}, 'Kosongkan jika tidak diganti.'))),
       h('label.check', {}, h('input', { type: 'checkbox', onchange: e => { pw.type = e.target.checked ? 'text' : 'password'; } }), 'Tampilkan password yang diketik'),
-      h('div.two', {}, field('Jenis', 'kind', cur?.kind, { placeholder: 'Windows, SSH, database, web' }), field('Alamat', 'url', cur?.url, { placeholder: 'https:// atau IP' })),
-      field('Catatan', 'note', cur?.note),
-      select('Visibility saat brankas terkunci', 'visibility', cur?.visibility || 'locked', [['open', 'Terbuka: nama, server, dan username terlihat'], ['locked', 'Terkunci: hanya nama dan server terlihat'], ['hidden', 'Tersembunyi: tidak muncul sama sekali']]),
+      url, field('Catatan', 'note', cur?.note),
+      select('Visibility saat brankas terkunci', 'visibility', cur?.visibility || 'locked', [['open', 'Terbuka: semua terlihat kecuali password dan catatan'], ['locked', 'Terkunci: username dan alamat khusus disembunyikan'], ['hidden', 'Tersembunyi: tidak muncul sama sekali']]),
       h('p.soft.small', {}, 'Password selalu butuh master password, apa pun visibility-nya.'),
-    ], async d => { await vapi(cur ? 'PUT' : 'POST', '/items' + (cur ? '/' + cur.id : ''), d); await loadVault(); },
-    { del: cur && (() => openForm(`Hapus ${cur.title}?`, [h('p', {}, 'Username dan password ini dihapus permanen dan tidak bisa dikembalikan.')], async () => { await vapi('DELETE', '/items/' + cur.id); await loadVault(); }, { ok: 'Hapus credential' })) });
+    ], async ({ target: _, ...d }) => { await vapi(cur ? 'PUT' : 'POST', '/items' + (cur ? '/' + cur.id : ''), { ...d, ...pick() }); await loadVault(); },
+    { ok: cur ? 'Simpan' : 'Tambah credential', del: cur && (() => openForm(`Hapus ${cur.title}?`, [h('p', {}, 'Username dan password ini dihapus permanen dan tidak bisa dikembalikan.')], async () => { await vapi('DELETE', '/items/' + cur.id); await loadVault(); }, { ok: 'Hapus credential' })) });
+    dlg.querySelector('form').addEventListener('input', preview);
+    kindIn.addEventListener('change', preview);
+    preview();
   });
 }
 function changeMaster() {
@@ -85,24 +136,37 @@ async function exportInventory() {
 $('#export').addEventListener('click', () => openForm('Export Excel', [h('p', {}, 'File berisi 4 sheet: Port, Server, VM, dan VLAN. Username dan password tidak ikut. Untuk itu, pakai tombol export di halaman Credential.')], exportInventory, { ok: 'Export Excel' }));
 
 const lockIcon = open => { const s = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); s.append(svg('path', { d: `M5 11h14v10H5zM8 11V7a4 4 0 0 1 ${open ? '7.700-1.500' : '8 0v4'}M12 15v2` })); return s; };
-function vaultRows(tbody) {
-  const v = vlt.data, q = vlt.q.trim().toLowerCase();
-  const items = v.items.filter(c => !q || [c.title, c.username, c.kind, c.url, c.note, serverById(c.serverId)?.name, serverById(c.serverId)?.ip].some(t => t && t.toLowerCase().includes(q)));
-  tbody.replaceChildren(...items.map(c => {
-    const s = serverById(c.serverId), on = vlt.shown?.id === c.id;
-    const act = fn => e => withUnlock(() => fn(e.target).catch(err => showNote(err.message)));
-    return h('tr', {},
-      h('td', {}, h('b', {}, c.title), c.kind && h('div.soft.small', {}, c.kind)),
-      h('td', {}, s ? h('button.linkish', { type: 'button', onclick: () => detail(s) }, s.name) : '-', s?.ip && h('div.soft.small.num', {}, s.ip)),
-      h('td', {}, 'username' in c ? c.username || '-' : h('span.soft', {}, 'Terkunci')),
-      h('td', {}, h('span.secret', {}, h('code', {}, on ? vlt.shown.password : '••••••••'),
-        on ? h('button.btn.sm', { type: 'button', onclick: () => { vlt.shown = null; render(); } }, 'Sembunyikan') : h('button.btn.sm', { type: 'button', 'aria-label': `Lihat password ${c.title}`, onclick: act(() => reveal(c.id)) }, 'Lihat'),
-        h('button.btn.sm', { type: 'button', 'data-copy': c.id, 'aria-label': `Salin password ${c.title}`, onclick: act(b => copySecret(c.id, b)) }, 'Salin'))),
-      h('td.wrap', {}, c.url || '', c.note && h('div.soft.small', {}, c.note)),
-      h('td', {}, VIS_LABEL[c.visibility]),
-      h('td', {}, h('button.btn.sm', { type: 'button', onclick: () => editCredential(c) }, 'Edit')));
-  }));
-  if (!items.length) tbody.append(h('tr', {}, h('td', { colspan: 7 }, h('span.soft', {}, q ? 'Tidak ada yang cocok.' : v.hidden ? 'Semua credential tersembunyi. Buka kunci untuk melihatnya.' : 'Belum ada credential. Klik "Tambah credential" untuk mulai.'))));
+function keyRow(c, t) {
+  const on = vlt.shown?.id === c.id, address = addressOf(c, t);
+  const act = fn => e => { const b = e.currentTarget; withUnlock(() => fn(b).catch(err => showNote(err.message))); };
+  const btn = (text, label, onclick, extra) => h('button.btn.sm', { type: 'button', 'aria-label': `${label} ${c.title}`, onclick, ...extra }, text);
+  const cell = (label, value, ...acts) => h('div.kcell', {}, h('small', {}, label), h('div.kval', {}, value, acts));
+  return h('div.krow', {},
+    h('div.kname', {}, h('b', {}, c.title), h('small', {}, [c.kind, c.port && `port ${c.port}`].filter(Boolean).join(', ')), c.note && h('small', {}, c.note), c.serverId && !t && h('small', {}, 'Server atau VM-nya sudah dihapus')),
+    cell('Username', 'username' in c ? h('code', {}, c.username || '-') : h('span.soft', {}, 'Terkunci'), c.username && btn('Salin', 'Salin username', e => copyText(c.username, e.currentTarget))),
+    cell('Password', h('code', {}, on ? vlt.shown.password : '••••••••'),
+      on ? btn('Sembunyikan', 'Sembunyikan password', () => { vlt.shown = null; render(); }) : btn('Lihat', 'Lihat password', act(() => reveal(c.id))),
+      btn('Salin', 'Salin password', act(b => copySecret(c.id, b)), { 'data-copy': c.id })),
+    cell('Alamat', address ? h('code', {}, address) : h('span.soft', {}, t ? 'IP belum diisi' : '-'),
+      /^https?:\/\//i.test(address) && h('a.btn.sm', { href: address, target: '_blank', rel: 'noopener noreferrer' }, 'Buka'), address && btn('Salin', 'Salin alamat', e => copyText(address, e.currentTarget))),
+    h('div.kend', {}, h('small', { title: 'Visibility saat brankas terkunci' }, VIS_LABEL[c.visibility]), btn('Edit', 'Edit', () => editCredential(c))));
+}
+function vaultCards(box) {
+  const v = vlt.data, q = vlt.q.trim().toLowerCase(), only = vlt.only && targetOf(vlt.only);
+  const has = (...a) => a.some(x => x && String(x).toLowerCase().includes(q));
+  const groups = new Map(), all = db.servers.flatMap(s => [targetOf({ serverId: s.id }), ...s.vms.map(m => targetOf({ serverId: s.id, vmId: m.id }))]);
+  for (const t of all) if (!only || t.key === only.key || (!only.v && t.s.id === only.s.id)) groups.set(t.key, { t, items: [] });
+  if (!only) groups.set('', { t: null, items: [] });
+  for (const c of v.items) { const t = targetOf(c); groups.get(t ? t.key : '')?.items.push(c); }
+  const cards = [...groups.values()].map(({ t, items }) => {
+    const mine = q && !(t && has(t.name, t.ip, t.place, t.role, t.os)) ? items.filter(c => has(c.title, c.username, c.kind, c.port, c.url, c.note)) : items;
+    if (!mine.length && !(only && t.key === only.key)) return null;
+    return h('article.srv.kcard', {}, machineHead(t, h('div.sacts', {},
+      t && h('button', { type: 'button', onclick: () => { ui.view = 'server'; ui.srvTab = 'pc'; ui.srvQ = ''; ui.focusServer = t.s.id; render(); } }, 'Lihat server'),
+      h('button', { type: 'button', 'aria-label': `Tambah credential ${t ? `untuk ${t.name}` : ''}`, onclick: () => editCredential(null, t?.key) }, '+ Tambah'))),
+      h('div.keys', {}, mine.length ? mine.map(c => keyRow(c, t)) : h('p.soft', {}, q ? 'Tidak ada yang cocok.' : 'Belum ada credential yang terlihat di sini. Klik "+ Tambah" untuk mengisi.')));
+  }).filter(Boolean);
+  box.replaceChildren(...(cards.length ? cards : [h('p.panel.soft', {}, q ? 'Tidak ada yang cocok.' : v.hidden ? 'Semua credential tersembunyi. Buka kunci untuk melihatnya.' : 'Belum ada credential. Klik "Tambah credential", lalu pilih server atau VM-nya.')]));
 }
 function showNote(t) { const n = $('#vnote'); if (n) n.textContent = t; }
 function viewVault() {
@@ -119,15 +183,17 @@ function viewVault() {
       h('p.warn', {}, 'Simpan baik-baik. Jika lupa, credential yang tersimpan tidak bisa dibuka lagi oleh siapa pun.'), err, h('div', {}, h('button.btn.main', {}, 'Buat brankas')));
     return [h('div.panel.setup', {}, h('h1', {}, 'Buat brankas credential'), h('p', { style: 'margin-top:8px' }, 'Username dan password server disimpan terenkripsi. Untuk melihatnya, master password ini harus dimasukkan dulu.'), form)];
   }
-  const body = h('tbody'); vaultRows(body);
-  const search = h('input.search', { type: 'search', placeholder: 'Cari nama, server, username', 'aria-label': 'Cari credential', value: vlt.q, oninput: e => { vlt.q = e.target.value; vaultRows(body); } });
+  const box = h('div.kcards'), only = vlt.only && targetOf(vlt.only);
+  const keep = binds.length, paint = () => { binds.length = keep; vaultCards(box); };
+  paint();
+  const search = h('input.search', { type: 'search', placeholder: 'Cari server, VM, IP, atau username', 'aria-label': 'Cari credential', value: vlt.q, oninput: e => { vlt.q = e.target.value; paint(); } });
   return [
-    h('div.bar', {}, h('h1.big', {}, 'Credential'), search, h('button.btn.end', { type: 'button', onclick: exportCredentials }, 'Export credential'), h('button.btn.main', { type: 'button', onclick: () => editCredential() }, 'Tambah credential')),
+    h('div.bar', {}, h('h1.big', {}, 'Credential'), only && h('button.btn', { type: 'button', onclick: () => { vlt.only = null; render(); } }, `Hanya ${only.name}. Tampilkan semua`), search, h('button.btn.end', { type: 'button', onclick: exportCredentials }, 'Export credential'), h('button.btn.main', { type: 'button', onclick: () => editCredential(null, only?.key) }, 'Tambah credential')),
     h('div.lockbar' + (v.unlocked ? '.open' : ''), {}, lockIcon(v.unlocked),
       h('div', {}, h('b', {}, v.unlocked ? 'Brankas terbuka' : 'Brankas terkunci'), v.unlocked ? `Terkunci otomatis setelah 5 menit tidak dipakai. Password yang ditampilkan hilang dalam ${SHOW_SECONDS} detik.` : v.hidden ? `${v.hidden} credential tersembunyi. Masukkan master password untuk melihat semuanya.` : 'Masukkan master password untuk melihat username dan password.'),
       v.unlocked ? [h('button.btn', { type: 'button', onclick: changeMaster }, 'Ganti master password'), h('button.btn.main', { type: 'button', onclick: lockVault }, 'Kunci sekarang')] : h('button.btn.main', { type: 'button', onclick: () => withUnlock() }, 'Buka kunci')),
     h('p.err', { id: 'vnote', role: 'alert' }),
-    h('div.tablewrap', {}, h('table', {}, h('thead', {}, h('tr', {}, ['Nama', 'Server', 'Username', 'Password', 'Alamat dan catatan', 'Visibility', ''].map(t => h('th', {}, t)))), body)),
+    box,
   ];
 }
-function goVault(s) { ui.view = 'vault'; vlt.q = s ? s.name : ''; render(); scrollTo(0, 0); }
+function goVault(s, vm) { ui.view = 'vault'; vlt.q = ''; vlt.only = s ? { serverId: s.id, vmId: vm?.id } : null; render(); scrollTo(0, 0); }

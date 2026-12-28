@@ -29,6 +29,15 @@ Login sengaja ditolak kalau alamatnya masih `http://`.
 Domain harus mengarah ke server ini. Let's Encrypt lewat verifikasi file butuh server yang bisa dijangkau dari internet;
 untuk server internal, pakai verifikasi DNS atau sertifikat kantor.
 
+### Tanpa domain (lewat IP)
+Lewati domain dan SSL di Node Project, lalu jalankan di Terminal:
+
+    bash aapanel-https-ip.sh
+
+Aplikasi dibuka di `https://IP-SERVER:8443`. Browser memberi peringatan karena sertifikatnya buatan server sendiri;
+cocokkan sidik jarinya dengan yang ditampilkan skrip. Buka port 8443/TCP di **Security**.
+Pilihan: `IP=10.0.0.5 HTTPS_PORT=9443 ALLOW="10.0.0.0/24" bash aapanel-https-ip.sh`
+
 ## 6. Batasi akses
 - Jangan buka port 4100 di firewall. Aplikasi hanya mendengar di 127.0.0.1 dan dibuka lewat Nginx.
 - Kalau hanya untuk tim IT, batasi domain ini ke IP kantor atau VPN.

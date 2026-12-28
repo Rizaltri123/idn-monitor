@@ -213,7 +213,7 @@ function body(req) {
     req.on('error', rej);
   });
 }
-const STATUS = { up: 'Aktif', mark: 'Aktif (hijau muda di Excel)', idle: 'Kosong' };
+const STATUS = { up: 'Active', idle: 'Non-active' };
 const VISIBILITY = { open: 'Terbuka', locked: 'Terkunci', hidden: 'Tersembunyi' };
 const serverName = id => db.servers.find(s => s.id === id)?.name || '';
 const swName = s => s.name + (s.unit ? ` unit ${s.unit}` : '');
@@ -256,7 +256,7 @@ async function mutate(method, parts, b) {
     if (!sw) throw new Bad('Switch tidak ditemukan');
     const ports = Array.isArray(b.ports) ? b.ports : [];
     if (!ports.length || ports.some(p => !Number.isInteger(p) || p < 1 || p > sw.size)) throw new Bad(`Nomor port harus 1-${sw.size}`);
-    if (!['up', 'mark', 'idle'].includes(b.status)) throw new Bad('Status port tidak valid');
+    if (!['up', 'idle'].includes(b.status)) throw new Bad('Status port tidak valid');
     if (b.serverId && !db.servers.some(s => s.id === b.serverId)) throw new Bad('Server tidak ditemukan');
     const p = { status: b.status, vlan: vlanId(b.vlan), serverId: b.serverId || null, device: text(b.device), note: text(b.note, 300) };
     ports.forEach(n => { sw.ports[n] = { ...p }; });
@@ -292,7 +292,7 @@ async function mutate(method, parts, b) {
     db.servers = db.servers.filter(s => !s.sample);
     db.vlans = db.vlans.filter(v => !v.sample);
     db.switches.forEach(s => Object.values(s.ports).forEach(p => {
-      if (p.sample) { p.vlan = null; p.serverId = null; p.device = ''; delete p.sample; }
+      if (p.sample) { p.status = 'idle'; p.vlan = null; p.serverId = null; p.device = ''; delete p.sample; }
       if (gone.has(p.serverId)) p.serverId = null;
     }));
   } else return false;

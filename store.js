@@ -63,6 +63,19 @@ module.exports = function open(file, initial) {
     q("INSERT INTO settings VALUES ('seeded', '1')").run();
   }
 
+  // Sekali saja: status kini hanya aktif/mati, dan port yang belum diisi menjadi mati. Salinan lama disimpan dulu.
+  if (!q("SELECT 1 FROM settings WHERE key = 'ports_v2'").get()) {
+    const empty = "vlan IS NULL AND server_id IS NULL AND COALESCE(device, '') = '' AND COALESCE(note, '') = ''";
+    if (q(`SELECT 1 FROM ports WHERE status = 'mark' OR (status <> 'idle' AND ${empty}) LIMIT 1`).get()) {
+      const copy = path.join(path.dirname(file), 'sebelum-status-baru.db');
+      if (!fs.existsSync(copy)) q('VACUUM INTO ?').run(copy);
+    }
+    tx(() => {
+      sql.exec(`UPDATE ports SET status = 'idle' WHERE ${empty}; UPDATE ports SET status = 'up' WHERE status = 'mark'`);
+      q("INSERT INTO settings VALUES ('ports_v2', '1')").run();
+    });
+  }
+
   const up24 = q('SELECT SUM(ok) ok, SUM(ok + fail) n FROM ping_minute WHERE ip = ? AND minute >= ?');
   const hist = q(`SELECT minute - minute % CAST(? AS INTEGER) AS m, SUM(ok) ok, SUM(fail) fail, SUM(sum_ms) / NULLIF(SUM(ok), 0) AS avg, MAX(max_ms) AS max
     FROM ping_minute WHERE ip = ? AND minute >= ? GROUP BY m ORDER BY m`);

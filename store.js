@@ -20,6 +20,8 @@ module.exports = function open(file, initial) {
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
   if (!sql.prepare('PRAGMA table_info(ports)').all().some(c => c.name === 'ip')) sql.exec("ALTER TABLE ports ADD COLUMN ip TEXT NOT NULL DEFAULT ''");
+  if (!sql.prepare('PRAGMA table_info(servers)').all().some(c => c.name === 'apps')) sql.exec("ALTER TABLE servers ADD COLUMN apps TEXT NOT NULL DEFAULT '[]'");
+  if (!sql.prepare('PRAGMA table_info(vms)').all().some(c => c.name === 'app')) sql.exec("ALTER TABLE vms ADD COLUMN app TEXT NOT NULL DEFAULT ''");
   sql.exec('CREATE TABLE IF NOT EXISTS reserved (id TEXT PRIMARY KEY, ip_from TEXT NOT NULL, ip_to TEXT NOT NULL, name TEXT NOT NULL, note TEXT)');
   const tx = fn => {
     sql.exec('BEGIN IMMEDIATE');
@@ -28,7 +30,7 @@ module.exports = function open(file, initial) {
   const q = s => sql.prepare(s);
   const ins = {
     sw: q('INSERT INTO switches VALUES (?,?,?,?,?,?,?)'), vlan: q('INSERT INTO vlans VALUES (?,?,?,?)'),
-    srv: q('INSERT INTO servers VALUES (?,?,?,?,?,?,?,?,?)'), vm: q('INSERT INTO vms VALUES (?,?,?,?,?,?)'),
+    srv: q('INSERT INTO servers (id, pos, name, ip, role, os, location, services, sample, apps) VALUES (?,?,?,?,?,?,?,?,?,?)'), vm: q('INSERT INTO vms (server_id, pos, name, ip, os, role, app) VALUES (?,?,?,?,?,?,?)'),
     port: q('INSERT INTO ports (switch_id, port, status, vlan, server_id, device, note, sample, ip) VALUES (?,?,?,?,?,?,?,?,?)'),
     res: q('INSERT INTO reserved VALUES (?,?,?,?,?)'),
     event: q('INSERT INTO events (at, ip, name, status) VALUES (?,?,?,?)'),
@@ -40,8 +42,8 @@ module.exports = function open(file, initial) {
     (db.reserved || []).forEach(r => ins.res.run(r.id, r.from, r.to, r.name, r.note));
     db.vlans.forEach(v => ins.vlan.run(v.id, v.name, v.subnet, v.sample ? 1 : 0));
     db.servers.forEach((s, i) => {
-      ins.srv.run(s.id, i, s.name, s.ip, s.role, s.os, s.location, JSON.stringify(s.services), s.sample ? 1 : 0);
-      s.vms.forEach((v, j) => ins.vm.run(s.id, j, v.name, v.ip, v.os, v.role));
+      ins.srv.run(s.id, i, s.name, s.ip, s.role, s.os, s.location, JSON.stringify(s.services), s.sample ? 1 : 0, JSON.stringify(s.apps || []));
+      s.vms.forEach((v, j) => ins.vm.run(s.id, j, v.name, v.ip, v.os, v.role, v.app || ''));
     });
     db.switches.forEach((s, i) => {
       ins.sw.run(s.id, i, s.name, s.unit ?? null, s.model, s.ip, s.size);
@@ -49,6 +51,16 @@ module.exports = function open(file, initial) {
     });
   });
   const flag = (o, s) => (s ? { ...o, sample: true } : o);
+  // VM dari versi lama belum punya aplikasi: dimasukkan ke aplikasi sesuai sistem servernya.
+  const homeless = s => {
+    const lost = s.vms.filter(v => !v.app);
+    if (!lost.length) return s;
+    const name = /esxi|proxmox|hyper-?v|vmware|virtualbox|kvm/i.test(s.os) ? s.os : 'Virtualisasi';
+    const app = s.apps.find(a => a.vm) || { name, vm: true };
+    if (!s.apps.includes(app)) s.apps.push(app);
+    lost.forEach(v => { v.app = app.name; });
+    return s;
+  };
   const load = () => ({
     switches: q('SELECT * FROM switches ORDER BY pos').all().map(s => ({
       id: s.id, name: s.name, unit: s.unit, model: s.model, ip: s.ip, size: s.size,
@@ -58,9 +70,9 @@ module.exports = function open(file, initial) {
     reserved: q('SELECT id, ip_from AS "from", ip_to AS "to", name, note FROM reserved').all().map(r => ({ ...r })),
     vlans: q('SELECT * FROM vlans ORDER BY id').all().map(v => flag({ id: v.id, name: v.name, subnet: v.subnet }, v.sample)),
     servers: q('SELECT * FROM servers ORDER BY pos').all().map(s => flag({
-      id: s.id, name: s.name, ip: s.ip, role: s.role, os: s.os, location: s.location, services: JSON.parse(s.services),
-      vms: q('SELECT name, ip, os, role FROM vms WHERE server_id = ? ORDER BY pos').all(s.id).map(v => ({ ...v })),
-    }, s.sample)),
+      id: s.id, name: s.name, ip: s.ip, role: s.role, os: s.os, location: s.location, services: JSON.parse(s.services), apps: JSON.parse(s.apps),
+      vms: q('SELECT name, ip, os, role, app FROM vms WHERE server_id = ? ORDER BY pos').all(s.id).map(v => ({ ...v })),
+    }, s.sample)).map(homeless),
   });
   // Data awal hanya diisi sekali, jadi menghapus semua switch tidak memunculkannya lagi.
   if (!q("SELECT 1 FROM settings WHERE key = 'seeded'").get()) {

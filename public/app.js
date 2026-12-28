@@ -29,7 +29,7 @@ const VLAN_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0a
 
 /* ---------- state ---------- */
 let db = null, live = { hosts: {}, events: [], lastCheck: null }, online = false;
-const ui = { view: 'home', q: '', focusServer: null, srvQ: '', ipNet: null, ipBlock: 0, ipQ: '' };
+const ui = { view: 'home', q: '', focusServer: null, srvQ: '', srvTab: 'pc', ipNet: null, ipBlock: 0, ipQ: '' };
 let binds = []; // bagian halaman yang diperbarui tiap hasil ping, tanpa menggambar ulang semuanya
 const bind = fn => { binds.push(fn); fn(); };
 let onResize = null;
@@ -281,7 +281,7 @@ function detail(s, ip) {
   const pick = h('select.search', { 'aria-label': 'Perangkat', onchange: () => { host = pick.value; load(); } }, targets.map(([ip, n]) => h('option', { value: ip }, `${n} (${ip})`)));
   if (host) pick.value = host;
   dlg.className = 'wide';
-  dlg.replaceChildren(h('div.detail', {}, h('div.bar', {}, h('h2', {}, s.name, ' ', tag(s)), h('button.btn.end', { type: 'button', onclick: () => { ui.view = 'server'; ui.focusServer = s.id; dlg.close(); render(); } }, 'Lihat kartu server'), h('button.btn', { type: 'button', onclick: () => { dlg.close(); goVault(s); } }, 'Credential'), h('button.btn', { type: 'button', onclick: () => editServer(s) }, 'Edit'), h('button.btn', { type: 'button', onclick: () => dlg.close() }, 'Tutup')),
+  dlg.replaceChildren(h('div.detail', {}, h('div.bar', {}, h('h2', {}, s.name, ' ', tag(s)), h('button.btn.end', { type: 'button', onclick: () => { ui.view = 'server'; ui.srvTab = 'pc'; ui.srvQ = ''; ui.focusServer = s.id; dlg.close(); render(); } }, 'Lihat kartu server'), h('button.btn', { type: 'button', onclick: () => { dlg.close(); goVault(s); } }, 'Credential'), h('button.btn', { type: 'button', onclick: () => editServer(s) }, 'Edit'), h('button.btn', { type: 'button', onclick: () => dlg.close() }, 'Tutup')),
     h('div.bar', {}, seg, targets.length > 1 && pick), stats, body, err));
   if (!dlg.open) dlg.showModal();
   load();
@@ -356,7 +356,7 @@ function paintSel() { document.querySelectorAll('.port').forEach(b => b.classLis
 function closePort(refocus) {
   if (!pop) return;
   const { el, back } = pop; pop = null; el.remove(); paintSel();
-  document.querySelectorAll('.slot.sel').forEach(x => x.classList.remove('sel'));
+  document.querySelectorAll('.slot.sel, .addapp.sel').forEach(x => x.classList.remove('sel'));
   if (refocus) back();
 }
 // Isian yang belum disimpan pada port sebelumnya disimpan dulu sebelum pindah.
@@ -427,7 +427,7 @@ function openPort(sw, n, anchor) {
   placePop(me.el, anchor);
   paintSel(); form.querySelector(blank && innerWidth > 860 ? '[name=link]' : 'button').focus({ preventScroll: true });
 }
-document.addEventListener('pointerdown', e => { if (pop && !pop.dirty && !pop.el.contains(e.target) && !e.target.closest('.port, .slot, dialog')) closePort(); });
+document.addEventListener('pointerdown', e => { if (pop && !pop.dirty && !pop.el.contains(e.target) && !e.target.closest('.port, .slot, .addapp, dialog')) closePort(); });
 function rack() {
   if (!db.switches.length) return h('p.empty', {}, 'Belum ada switch. Klik "Tambah switch" untuk mulai.');
   return h('div.rackwrap', { id: 'rack' }, h('div.rack', {}, db.switches.map(sw => {

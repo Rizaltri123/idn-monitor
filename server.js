@@ -124,13 +124,17 @@ function cleanSwitch(b, old) {
 function cleanServer(b, id) {
   const name = text(b.name);
   if (!name) throw new Bad('Nama server wajib diisi');
+  const apps = (Array.isArray(b.apps) ? b.apps : []).slice(0, 40).map(a => ({ name: text(a?.name, 60), vm: a?.vm === true }));
+  if (apps.some(a => !a.name)) throw new Bad('Nama aplikasi wajib diisi');
+  if (new Set(apps.map(a => a.name.toLowerCase())).size !== apps.length) throw new Bad('Aplikasi ini sudah ada di server ini');
   return {
     id, name, ip: host(b.ip), role: text(b.role), os: text(b.os), location: text(b.location),
-    services: tcpPorts(b.services),
+    services: tcpPorts(b.services), apps,
     vms: (Array.isArray(b.vms) ? b.vms : []).slice(0, 200).map(v => {
       const n = text(v.name);
       if (!n) throw new Bad('Nama VM wajib diisi');
-      return { name: n, ip: host(v.ip), os: text(v.os), role: text(v.role) };
+      if (!apps.some(a => a.vm && a.name === v.app)) throw new Bad(`VM "${n}" harus berada di aplikasi virtualisasi seperti Hyper-V atau VMware`);
+      return { name: n, ip: host(v.ip), os: text(v.os), role: text(v.role), app: v.app };
     }),
   };
 }
@@ -289,10 +293,10 @@ function inventory() {
     { name: 'Port', head: ['Switch', 'Model', 'Port', 'Status', 'VLAN', 'Nama VLAN', 'Terhubung ke', 'IP address', 'Catatan'],
       rows: db.switches.flatMap(s => Object.entries(s.ports).map(([n, p]) => [swName(s), s.model, Number(n), STATUS[p.status], p.vlan, vlan(p.vlan), serverName(p.serverId) || p.device, p.ip || db.servers.find(x => x.id === p.serverId)?.ip, p.note])) },
     { name: 'IP address', head: ['IP address', 'Sampai', 'Nama', 'Jenis', 'Lokasi', 'Catatan'], rows: ipRows() },
-    { name: 'Server', head: ['Nama', 'IP', 'Status', 'Fungsi', 'Sistem', 'Lokasi', 'Port layanan', 'Jumlah VM'],
-      rows: db.servers.map(s => [s.name, s.ip, st(s.ip, s.sample), s.role, s.os, s.location, s.services.join(', '), s.vms.length]) },
-    { name: 'VM', head: ['Nama VM', 'IP', 'Status', 'Server', 'Fungsi', 'Sistem'],
-      rows: db.servers.flatMap(s => s.vms.map(v => [v.name, v.ip, st(v.ip, s.sample), s.name, v.role, v.os])) },
+    { name: 'Server', head: ['Nama', 'IP', 'Status', 'Fungsi', 'Sistem', 'Lokasi', 'Port layanan', 'Aplikasi', 'Jumlah VM'],
+      rows: db.servers.map(s => [s.name, s.ip, st(s.ip, s.sample), s.role, s.os, s.location, s.services.join(', '), s.apps.map(a => a.name).join(', '), s.vms.length]) },
+    { name: 'VM', head: ['Nama VM', 'IP', 'Status', 'Server', 'Aplikasi', 'Fungsi', 'Sistem'],
+      rows: db.servers.flatMap(s => s.vms.map(v => [v.name, v.ip, st(v.ip, s.sample), s.name, v.app, v.role, v.os])) },
     { name: 'VLAN', head: ['VLAN', 'Nama', 'Subnet', 'Jumlah port'],
       rows: db.vlans.map(v => [v.id, v.name, v.subnet, db.switches.flatMap(s => Object.values(s.ports)).filter(p => p.vlan === v.id).length]) },
   ];

@@ -222,7 +222,27 @@ main{padding:28px 32px 48px;max-width:1720px;margin:auto}
 .slot.new::before{display:none}
 .slot.new span{font:400 28px/1 var(--label)}
 .slot.new:hover{border-color:#fff;color:#fff}
-.srvfoot{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:10px 14px}
+.hyper{margin:0;padding:10px 10px 0;background:var(--slot)}
+.hyphead{display:flex;align-items:center;gap:10px;padding:2px 4px 8px}
+.hyphead b{font:600 16px/1.2 var(--label)}
+.hyphead span{font-size:13px;color:var(--metal-soft)}
+.hyphead button{margin-left:auto;border:0;background:none;color:var(--metal-soft);font-size:20px;line-height:1;padding:2px 8px;border-radius:5px}
+.hyphead button:hover{background:#ffffff1f;color:#fff}
+.hyper .slots{padding:0 0 10px}
+.approw{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;font-size:13px;color:var(--metal-soft)}
+.app,.addapp{border-radius:6px;padding:5px 12px;font-size:14px;font-weight:600;color:var(--metal-ink)}
+.app{border:1px solid #485755;background:linear-gradient(#34423f,#26312f)}
+.addapp{border:2px dashed #5b6c69;background:none}
+.app:hover,.addapp:hover{border-color:#fff}
+.addapp.sel{outline:3px solid #ff9a57}
+.appgrid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.appgrid button{border:1px solid var(--edge);border-radius:7px;background:var(--sunk);padding:10px 8px;font-size:14px;font-weight:600}
+.appgrid button:hover:not(:disabled){border-color:var(--act);background:var(--act);color:var(--act-ink)}
+.appgrid button:disabled{opacity:.4;cursor:default}
+.popacts input{flex:1;min-width:0}
+.allvm{border-radius:10px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.slot .at{margin-top:auto;padding-top:5px;color:var(--metal-ink)}
+.srvfoot{border-top:1px solid #ffffff14;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:10px 14px}
 .svc{display:flex;flex-wrap:wrap;gap:4px 14px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{border:1px solid #ffffff30;background:none;border-radius:6px;padding:3px 9px;font-size:13px}

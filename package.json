@@ -1,0 +1,12 @@
+{
+  "name": "idn-network-monitor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Monitoring switch, server, dan VM",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

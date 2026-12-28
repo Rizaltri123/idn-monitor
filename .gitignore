@@ -1,0 +1,12 @@
+# Data jaringan, credential, dan pengaturan server: jangan pernah masuk git
+data/
+data-awal.db
+*.db
+*.db-shm
+*.db-wal
+*.tar.gz
+*.xlsx
+.env
+*.pem
+*.key
+node_modules/

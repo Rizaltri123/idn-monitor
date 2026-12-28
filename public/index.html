@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IDN Network Monitor</title>
+<script>try{document.documentElement.dataset.theme=localStorage.theme2==='dark'?'dark':'light'}catch{}</script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%230d3f3e'/><path d='M3 12V6h2V4h6v2h2v6z' fill='%23f0a06a'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="nav">
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V8h4V4h10v4h4v12z"/><path class="pins" d="M7.5 20v-5M10.5 20v-5M13.5 20v-5M16.500 20v-5"/></svg><div>IDN Network <br>Monitor</div></div>
+  <nav id="tabs" aria-label="Halaman"></nav>
+  <div class="navfoot">
+    <div id="pulse" role="status"></div>
+    <label class="every">Cek ping<select id="every"><option value="0">Mati</option><option value="5">Tiap 5 detik</option><option value="30">Tiap 30 detik</option><option value="60">Tiap 1 menit</option><option value="300">Tiap 5 menit</option></select></label>
+    <button id="export" type="button">Export Excel</button>
+    <button id="theme" type="button"></button>
+    <button id="account" type="button" hidden></button>
+  </div>
+</aside>
+<div class="page">
+  <div id="banner"></div>
+  <main id="view"></main>
+</div>
+<dialog id="dlg"></dialog>
+<div id="tip" class="tip" hidden></div>
+<script src="app.js"></script>
+<script src="vault.js"></script>
+</body>
+</html>

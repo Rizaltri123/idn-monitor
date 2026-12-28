@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Masuk - IDN Network Monitor</title>
+<script>try{document.documentElement.dataset.theme=localStorage.theme2==='dark'?'dark':'light'}catch{}</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="login">
+<form id="f" class="panel">
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V8h4V4h10v4h4v12z"/><path class="pins" d="M7.500 20v-5M10.500 20v-5M13.500 20v-5M16.500 20v-5"/></svg><h1>IDN Network Monitor</h1></div>
+  <label class="f">Nama pengguna<input name="name" autocomplete="username" autocapitalize="none" required autofocus></label>
+  <label class="f">Password<input name="password" type="password" autocomplete="current-password" required></label>
+  <p class="err" role="alert"></p>
+  <button class="btn main">Masuk</button>
+</form>
+<script>
+const f=document.getElementById('f'),err=f.querySelector('.err'),btn=f.querySelector('button');
+f.addEventListener('submit',async e=>{e.preventDefault();err.textContent='';btn.disabled=true;
+try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(f)))});
+if(r.ok)return location.replace('/');err.textContent=(await r.json()).error;f.password.select()}catch{err.textContent='Server tidak merespons. Coba lagi.'}btn.disabled=false});
+</script>
+</body>
+</html>

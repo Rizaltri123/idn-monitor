@@ -19,6 +19,8 @@ module.exports = function open(file, initial) {
     CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, ip TEXT NOT NULL, name TEXT, status TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
+  if (!sql.prepare('PRAGMA table_info(ports)').all().some(c => c.name === 'ip')) sql.exec("ALTER TABLE ports ADD COLUMN ip TEXT NOT NULL DEFAULT ''");
+  sql.exec('CREATE TABLE IF NOT EXISTS reserved (id TEXT PRIMARY KEY, ip_from TEXT NOT NULL, ip_to TEXT NOT NULL, name TEXT NOT NULL, note TEXT)');
   const tx = fn => {
     sql.exec('BEGIN IMMEDIATE');
     try { fn(); sql.exec('COMMIT'); } catch (e) { sql.exec('ROLLBACK'); throw e; }
@@ -27,13 +29,15 @@ module.exports = function open(file, initial) {
   const ins = {
     sw: q('INSERT INTO switches VALUES (?,?,?,?,?,?,?)'), vlan: q('INSERT INTO vlans VALUES (?,?,?,?)'),
     srv: q('INSERT INTO servers VALUES (?,?,?,?,?,?,?,?,?)'), vm: q('INSERT INTO vms VALUES (?,?,?,?,?,?)'),
-    port: q('INSERT INTO ports VALUES (?,?,?,?,?,?,?,?)'),
+    port: q('INSERT INTO ports (switch_id, port, status, vlan, server_id, device, note, sample, ip) VALUES (?,?,?,?,?,?,?,?,?)'),
+    res: q('INSERT INTO reserved VALUES (?,?,?,?,?)'),
     event: q('INSERT INTO events (at, ip, name, status) VALUES (?,?,?,?)'),
     ping: q(`INSERT INTO ping_minute VALUES (?,?,?,?,?,?) ON CONFLICT (ip, minute) DO UPDATE SET
       ok = ok + excluded.ok, fail = fail + excluded.fail, sum_ms = sum_ms + excluded.sum_ms, max_ms = MAX(COALESCE(max_ms, 0), COALESCE(excluded.max_ms, 0))`),
   };
   const save = db => tx(() => {
-    sql.exec('DELETE FROM ports; DELETE FROM vms; DELETE FROM servers; DELETE FROM vlans; DELETE FROM switches;');
+    sql.exec('DELETE FROM ports; DELETE FROM vms; DELETE FROM servers; DELETE FROM vlans; DELETE FROM switches; DELETE FROM reserved;');
+    (db.reserved || []).forEach(r => ins.res.run(r.id, r.from, r.to, r.name, r.note));
     db.vlans.forEach(v => ins.vlan.run(v.id, v.name, v.subnet, v.sample ? 1 : 0));
     db.servers.forEach((s, i) => {
       ins.srv.run(s.id, i, s.name, s.ip, s.role, s.os, s.location, JSON.stringify(s.services), s.sample ? 1 : 0);
@@ -41,7 +45,7 @@ module.exports = function open(file, initial) {
     });
     db.switches.forEach((s, i) => {
       ins.sw.run(s.id, i, s.name, s.unit ?? null, s.model, s.ip, s.size);
-      for (const [n, p] of Object.entries(s.ports)) ins.port.run(s.id, Number(n), p.status, p.vlan ?? null, p.serverId ?? null, p.device, p.note, p.sample ? 1 : 0);
+      for (const [n, p] of Object.entries(s.ports)) ins.port.run(s.id, Number(n), p.status, p.vlan ?? null, p.serverId ?? null, p.device, p.note, p.sample ? 1 : 0, p.ip || '');
     });
   });
   const flag = (o, s) => (s ? { ...o, sample: true } : o);
@@ -49,8 +53,9 @@ module.exports = function open(file, initial) {
     switches: q('SELECT * FROM switches ORDER BY pos').all().map(s => ({
       id: s.id, name: s.name, unit: s.unit, model: s.model, ip: s.ip, size: s.size,
       ports: Object.fromEntries(q('SELECT * FROM ports WHERE switch_id = ? ORDER BY port').all(s.id).map(p =>
-        [p.port, flag({ status: p.status, vlan: p.vlan, serverId: p.server_id, device: p.device, note: p.note }, p.sample)])),
+        [p.port, flag({ status: p.status, vlan: p.vlan, serverId: p.server_id, device: p.device, note: p.note, ip: p.ip }, p.sample)])),
     })),
+    reserved: q('SELECT id, ip_from AS "from", ip_to AS "to", name, note FROM reserved').all().map(r => ({ ...r })),
     vlans: q('SELECT * FROM vlans ORDER BY id').all().map(v => flag({ id: v.id, name: v.name, subnet: v.subnet }, v.sample)),
     servers: q('SELECT * FROM servers ORDER BY pos').all().map(s => flag({
       id: s.id, name: s.name, ip: s.ip, role: s.role, os: s.os, location: s.location, services: JSON.parse(s.services),

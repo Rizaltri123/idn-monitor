@@ -318,3 +318,22 @@ dialog h2{font-size:23px}
 .login .brand{padding:0}.login h1{font-size:21px}.login .brand .pins{stroke:var(--card)}
 .login .btn{padding:10px}
 @media(max-width:560px){.pop{position:fixed;left:8px!important;right:8px;top:auto!important;bottom:8px;width:auto}}
+
+/* IP address */
+.nets{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:18px}
+.net{border:1px solid var(--edge);background:var(--card);border-radius:10px;padding:10px 16px;text-align:left;min-width:190px;font-size:13px;color:var(--soft)}
+.net b{display:block;font:600 18px/1.3 var(--label);color:var(--ink)}
+.net span{display:block}
+.net:hover{border-color:var(--ink)}
+.net[aria-pressed=true]{background:var(--act);border-color:var(--act);color:var(--act-ink)}
+.net[aria-pressed=true] b{color:inherit}
+.nextip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.nextip b{font:600 19px var(--label)}
+.ipgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:5px}
+.ipc{border:1px solid var(--edge);background:none;border-radius:5px;padding:7px 0;font:600 14px/1 var(--label);color:var(--soft)}
+.ipc:hover{border-color:var(--ink);color:var(--ink)}
+.ipc.used,.legend i.box.used{background:#2fae58;border-color:#2fae58;color:#04160a}
+.ipc.dup,.legend i.box.dup{background:var(--down);border-color:var(--down);color:#fff}
+.legend i.box{width:18px;height:18px;background:none;border:1px solid var(--edge);border-radius:4px}
+.tag.dup{background:var(--down-soft);color:var(--down-ink)}
+@media(max-width:560px){.net{flex:1 1 100%}}

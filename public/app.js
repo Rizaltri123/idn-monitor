@@ -29,7 +29,7 @@ const VLAN_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0a
 
 /* ---------- state ---------- */
 let db = null, live = { hosts: {}, events: [], lastCheck: null }, online = false;
-const ui = { view: 'home', q: '', focusServer: null };
+const ui = { view: 'home', q: '', focusServer: null, ipNet: null, ipBlock: 0, ipQ: '' };
 let binds = []; // bagian halaman yang diperbarui tiap hasil ping, tanpa menggambar ulang semuanya
 const bind = fn => { binds.push(fn); fn(); };
 let onResize = null;
@@ -97,8 +97,8 @@ addEventListener('resize', () => closeMenu());
 const showError = (title, e) => openForm(title, [h('p', {}, e.message)], () => {}, { ok: 'Tutup' });
 
 function setPort(sw, n, patch) {
-  const { status, vlan, serverId, device, note } = sw.ports[n];
-  return api('PUT', 'ports', { status, vlan, serverId, device, note, ...patch, switchId: sw.id, ports: [n] }).catch(e => showError('Port gagal disimpan', e));
+  const { status, vlan, serverId, device, note, ip } = sw.ports[n];
+  return api('PUT', 'ports', { status, vlan, serverId, device, note, ip, ...patch, switchId: sw.id, ports: [n] }).catch(e => showError('Port gagal disimpan', e));
 }
 function clearPort(sw, n) {
   openForm(`Lepas ${swLabel(sw)} port ${n}?`, [h('p', {}, 'Isi port ini dihapus dan statusnya menjadi Non-active.')], () => api('PUT', 'ports', { switchId: sw.id, ports: [n], status: 'idle' }), { ok: 'Lepas' });
@@ -321,7 +321,7 @@ function matches(sw, n, p) {
   const v = q.match(/^vlan\s*(\d+)$/);
   if (v) return p.vlan === +v[1];
   const s = serverById(p.serverId);
-  return [swLabel(sw), sw.model, p.device, p.note, vlanName(p.vlan), s?.name, s?.ip, ...(s?.vms || []).flatMap(m => [m.name, m.ip])]
+  return [swLabel(sw), sw.model, p.ip, p.device, p.note, vlanName(p.vlan), s?.name, s?.ip, ...(s?.vms || []).flatMap(m => [m.name, m.ip])]
     .some(t => t && t.toLowerCase().includes(q)) || String(p.vlan ?? '') === q;
 }
 const STATUS = { up: 'Active', idle: 'Non-active' };
@@ -333,14 +333,14 @@ function goPort(sw, n) {
   if (n && el) openPort(sw, n, el);
 }
 
-const isEmpty = p => p.status === 'idle' && !p.vlan && !p.serverId && !p.device && !p.note;
+const isEmpty = p => p.status === 'idle' && !p.vlan && !p.serverId && !p.device && !p.note && !p.ip;
 function portBtn(sw, n) {
   const p = sw.ports[n], s = serverById(p.serverId), on = p.status !== 'idle';
   const b = h('button.port' + (on ? '.up' : ''), { type: 'button', 'data-port': `${sw.id}:${n}`, 'aria-haspopup': 'dialog' }, h('span.no', {}, String(n)), h('span.jack'));
   if (on && ui.plug === `${sw.id}:${n}`) b.classList.add('plug');
   if (!matches(sw, n, p)) b.classList.add('dim');
   if (isEmpty(p)) b.classList.add('add');
-  const info = [`Port ${n}: ${STATUS[p.status]}`, p.vlan && `VLAN ${p.vlan} ${vlanName(p.vlan)}`.trim(), s?.name || p.device, p.note, isEmpty(p) && 'Klik untuk menambah'].filter(Boolean);
+  const info = [`Port ${n}: ${STATUS[p.status]}`, p.vlan && `VLAN ${p.vlan} ${vlanName(p.vlan)}`.trim(), s?.name || p.device, p.ip || s?.ip, p.note, isEmpty(p) && 'Klik untuk menambah'].filter(Boolean);
   b.setAttribute('aria-label', `${swLabel(sw)}, ${info.join(', ')}`);
   b.addEventListener('pointermove', e => { if (!pop) showTip(info.join('\n'), e.clientX, e.clientY); });
   b.addEventListener('pointerleave', hideTip);
@@ -383,12 +383,20 @@ function openPort(sw, n, anchor) {
   closePort(); closeMenu(); hideTip();
   const p = sw.ports[n], s = serverById(p.serverId), blank = isEmpty(p);
   const st = statusToggle(p.status), link = linkField(p), err = h('p.err', { role: 'alert' });
+  const ipIn = h('input', { name: 'ip', value: p.ip || '', autocomplete: 'off', placeholder: s?.ip || '192.168.70.25' });
+  const find = h('button.linkish', { type: 'button', onclick: () => {
+    const sub = freeIn(), ip = sub && nextFree(sub);
+    err.textContent = ip ? '' : 'Tidak ada IP kosong di subnet VLAN ini.';
+    if (ip) { ipIn.value = ip; ipIn.dispatchEvent(new Event('input', { bubbles: true })); ipIn.focus(); }
+  } }, 'Ambil IP kosong');
+  const freeIn = () => subnets().find(x => x.v.id === +form.elements.vlan.value);
   const form = h('form', {},
     h('div.pophead', {}, h('div', {}, h('b', {}, blank ? `Tambah ke port ${n}` : `Port ${n}`), h('span.soft', {}, swLabel(sw))), h('button.x', { type: 'button', 'aria-label': 'Tutup', onclick: () => closePort(true) }, '×')),
     !blank && st.el,
     link.el,
     s && h('div.popinfo', {}, h('div.row', {}, h('button.linkish', { type: 'button', onclick: () => { closePort(); detail(s); } }, s.ip || s.name), statusEl(s.ip, s.sample)), s.vms.length > 0 && h('div.soft', {}, `VM: ${s.vms.map(v => v.name).join(', ')}`)),
     field('VLAN', 'vlan', p.vlan, { type: 'number', min: 1, max: 4094, placeholder: 'Nomor VLAN', list: 'vlan-list' }), h('datalist', { id: 'vlan-list' }, db.vlans.map(v => h('option', { value: v.id }, v.name))),
+    h('div.f', {}, h('div.row', {}, h('label', { for: 'pop-ip' }, 'IP address'), find), ipIn),
     field('Catatan', 'note', p.note), err,
     h('div.popacts', {}, h('button.btn.main', {}, blank ? 'Tambah' : 'Simpan'), !blank && h('button.btn.danger', { type: 'button', onclick: () => { closePort(); clearPort(sw, n); } }, 'Lepas')));
   const me = pop = { el: h('div.pop', { role: 'dialog', 'aria-label': `${swLabel(sw)} port ${n}` }, form), sw: sw.id, n, dirty: false };
@@ -398,10 +406,14 @@ function openPort(sw, n, anchor) {
     // Port kosong yang ditambah langsung Active.
     const status = blank ? 'up' : st.get();
     if (status === 'up' && p.status === 'idle') { ui.plug = `${sw.id}:${n}`; setTimeout(() => { ui.plug = null; }, 1200); }
-    try { await api('PUT', 'ports', { switchId: sw.id, ports: [n], status, vlan: d.vlan, note: d.note, ...link.read() }); me.dirty = false; return true; }
+    try { await api('PUT', 'ports', { switchId: sw.id, ports: [n], status, vlan: d.vlan, note: d.note, ip: d.ip, ...link.read() }); me.dirty = false; return true; }
     catch (e) { err.textContent = e.message; return false; }
   };
-  form.addEventListener('input', () => { me.dirty = true; });
+  ipIn.id = 'pop-ip';
+  // Hanya ditawarkan bila subnet VLAN-nya diketahui.
+  const offer = () => { find.hidden = !freeIn(); };
+  offer();
+  form.addEventListener('input', () => { me.dirty = true; offer(); });
   form.addEventListener('submit', async e => { e.preventDefault(); if (await me.save() && pop === me) closePort(true); });
   me.el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closePort(true); } });
   document.body.append(me.el);
@@ -531,7 +543,7 @@ function viewVlan() {
       h('tbody', {}, ids.map(id => {
         const v = db.vlans.find(x => x.id === id), ps = db.switches.flatMap(s => Object.values(s.ports)).filter(p => p.vlan === id);
         const names = [...new Set(ps.map(p => serverById(p.serverId)?.name).filter(Boolean))];
-        return h('tr', {}, h('td.num', {}, h('span.sw', { style: 'background:' + vlanColor(id) }), String(id)), h('td', {}, v?.name || '-', ' ', tag(v)), h('td.num', {}, v?.subnet || '-'), h('td.r', {}, String(ps.length)), h('td', {}, names.join(', ') || '-'),
+        return h('tr', {}, h('td.num', {}, h('span.sw', { style: 'background:' + vlanColor(id) }), String(id)), h('td', {}, v?.name || '-', ' ', tag(v)), h('td.num', {}, v && parseSubnet(v.subnet) ? h('button.linkish', { type: 'button', onclick: () => { ui.view = 'ip'; ui.ipNet = id; ui.ipBlock = 0; render(); } }, v.subnet) : v?.subnet || '-'), h('td.r', {}, String(ps.length)), h('td', {}, names.join(', ') || '-'),
           h('td', {}, h('button.linkish', { type: 'button', onclick: () => { ui.view = 'switch'; ui.q = 'vlan ' + id; render(); } }, 'Lihat di switch')));
       }))) : h('p.empty', {}, 'Belum ada VLAN.')),
   ];
@@ -600,7 +612,7 @@ function editServer(s) {
   { del: s && (() => openForm(`Hapus ${s.name}?`, [h('p', {}, `Server ini dan ${s.vms.length} VM di dalamnya akan dihapus. Port yang mengarah ke sini menjadi kosong tujuannya.`)], () => api('DELETE', 'servers/' + s.id), { ok: 'Hapus server' })) });
 }
 function editVlans() {
-  const r = rowsEditor('.v3', [['id', 'Nomor'], ['name', 'Nama'], ['subnet', 'Subnet']], db.vlans, 'Tambah VLAN');
+  const r = rowsEditor('.v3', [['id', 'Nomor'], ['name', 'Nama'], ['subnet', 'Subnet, contoh 192.168.70.0/24']], db.vlans, 'Tambah VLAN');
   openForm('Daftar VLAN', [r.el], () => api('PUT', 'vlans', { vlans: r.read() }));
 }
 
@@ -608,9 +620,10 @@ function editVlans() {
 const ICONS = {
   home: 'M4 3h16v18H4zM4 9h16M4 15h16M8 6h.01M8 12h.01M8 18h.01', map: 'M9 5a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM20 12a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM9 19a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM8.700 6.200l6.500 4.500M8.700 17.800l6.500-4.500',
   switch: 'M2 7h20v10H2zM6 13v-2h2v2M11 13v-2h2v2M16 13v-2h2v2', server: 'M4 3h16v7H4zM4 14h16v7H4zM8 6.500h.01M8 17.500h.01M12 6.500h5M12 17.500h5',
+  ip: 'M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z',
   vlan: 'M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5', vault: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',
 };
-const VIEWS = { home: ['Ringkasan', viewHome], switch: ['Switch', viewSwitch], server: ['Server dan VM', viewServer], map: ['Peta jaringan', viewMap], vlan: ['VLAN', viewVlan], vault: ['Credential', () => viewVault()] };
+const VIEWS = { home: ['Ringkasan', viewHome], switch: ['Switch', viewSwitch], server: ['Server dan VM', viewServer], map: ['Peta jaringan', viewMap], ip: ['IP Address', () => viewIp()], vlan: ['VLAN', viewVlan], vault: ['Credential', () => viewVault()] };
 const navIcon = k => { const e = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); e.append(svg('path', { d: ICONS[k] })); return e; };
 function render() {
   if (!db) return;
@@ -619,7 +632,7 @@ function render() {
   const scroll = $('#rack')?.scrollLeft || 0;
   $('#tabs').replaceChildren(...Object.entries(VIEWS).map(([k, [t]]) => h('button', { type: 'button', 'aria-current': ui.view === k && 'page', onclick: () => { if (k === 'vault') vlt.q = ''; ui.view = k; render(); scrollTo(0, 0); } }, navIcon(k), t, k === 'server' && navBadge())));
   const sample = db.servers.some(s => s.sample) || db.vlans.some(v => v.sample) || db.switches.some(s => Object.values(s.ports).some(p => p.sample));
-  $('#banner').replaceChildren(...(sample ? [h('span', {}, 'Data VLAN, server, dan VM berlabel "contoh" bukan data asli dan tidak di-ping.'), h('button.btn', { type: 'button', onclick: () => openForm('Hapus semua data contoh?', [h('p', {}, 'VLAN, server, dan VM contoh dihapus. Status port dari Excel tetap ada.')], () => api('DELETE', 'samples'), { ok: 'Hapus data contoh' }) }, 'Hapus data contoh')] : []));
+  $('#banner').replaceChildren(...(sample ? [h('span', {}, 'Data VLAN, server, dan VM berlabel "contoh" bukan data asli dan tidak di-ping.'), h('button.btn', { type: 'button', onclick: () => openForm('Hapus semua data contoh?', [h('p', {}, 'VLAN, server, dan VM contoh dihapus. Port yang diisi data contoh menjadi Non-active.')], () => api('DELETE', 'samples'), { ok: 'Hapus data contoh' }) }, 'Hapus data contoh')] : []));
   $('#view').replaceChildren(...VIEWS[ui.view][1]());
   if ($('#rack')) $('#rack').scrollLeft = scroll;
 }

@@ -51,13 +51,54 @@ function vlanId(v) {
   if (!Number.isInteger(n) || n < 1 || n > 4094) throw new Bad('VLAN harus angka 1-4094');
   return n;
 }
+function ipv4(v) {
+  const s = text(v, 60);
+  if (s && !net.isIPv4(s)) throw new Bad(`IP "${s}" tidak valid. Contoh: 192.168.70.25`);
+  return s;
+}
+const ipNum = s => s.split('.').reduce((a, x) => a * 256 + Number(x), 0);
+function subnet(v, old) {
+  const s = text(v, 60).replace(/\s+/g, '');
+  if (!s || s === old) return s;
+  const [ip, bits] = s.split('/');
+  if (!net.isIPv4(ip) || !/^\d+$/.test(bits || '') || bits < 16 || bits > 30) throw new Bad(`Subnet "${s}" tidak valid. Contoh: 192.168.70.0/24 (dari /16 sampai /30)`);
+  return s;
+}
+// Semua pemakai sebuah IP, untuk mencegah satu IP dicatat ke dua perangkat.
+function ipOwners(ip) {
+  const out = [], n = ipNum(ip);
+  db.switches.forEach(s => {
+    if (s.ip === ip) out.push({ name: swName(s) });
+    Object.entries(s.ports).forEach(([k, p]) => { if (p.ip === ip) out.push({ name: p.device || serverName(p.serverId), at: `${swName(s)} port ${k}`, port: `${s.id}:${k}`, serverId: p.serverId }); });
+  });
+  db.servers.forEach(s => [s, ...s.vms].forEach(x => { if (x.ip === ip) out.push({ name: x.name, serverId: s.id }); }));
+  db.reserved.forEach(r => { if (ipNum(r.from) <= n && n <= ipNum(r.to)) out.push({ name: r.name, reserved: r.id }); });
+  return out;
+}
+function assertFree(ip, mine) {
+  const o = ipOwners(ip).find(x => !mine(x));
+  if (o) throw new Bad(`IP ${ip} sudah dipakai ${[o.name, o.at && `(${o.at})`].filter(Boolean).join(' ')}`);
+}
+const sameName = (a, b) => !!a && a.toLowerCase() === String(b).toLowerCase();
+function cleanReserved(b, id) {
+  const name = text(b.name), from = ipv4(b.from), to = ipv4(b.to) || from;
+  if (!name) throw new Bad('Nama wajib diisi');
+  if (!from) throw new Bad('IP wajib diisi');
+  const a = ipNum(from), z = ipNum(to);
+  if (z < a) throw new Bad('IP akhir harus lebih besar dari IP awal');
+  if (z - a > 65535) throw new Bad('Rentang IP terlalu besar');
+  const clash = db.reserved.find(r => r.id !== id && ipNum(r.from) <= z && ipNum(r.to) >= a);
+  if (clash) throw new Bad(`Bertabrakan dengan catatan "${clash.name}" (${clash.from}${clash.to === clash.from ? '' : ' - ' + clash.to})`);
+  if (from === to) assertFree(from, o => (id && o.reserved === id) || sameName(o.name, name));
+  return { id: id || crypto.randomUUID(), from, to, name, note: text(b.note, 300) };
+}
 function tcpPorts(v) {
   const list = (Array.isArray(v) ? v : String(v ?? '').split(',')).map(x => String(x).trim()).filter(Boolean).map(Number);
   if (list.some(n => !Number.isInteger(n) || n < 1 || n > 65535)) throw new Bad('Port layanan harus angka 1-65535, dipisah koma');
   return [...new Set(list)].slice(0, 12);
 }
 const SIZES = [8, 12, 16, 24, 48];
-const emptyPort = () => ({ status: 'idle', vlan: null, serverId: null, device: '', note: '' });
+const emptyPort = () => ({ status: 'idle', vlan: null, serverId: null, device: '', note: '', ip: '' });
 function cleanSwitch(b, old) {
   const name = text(b.name), size = Number(b.size);
   if (!name) throw new Bad('Nama switch wajib diisi');
@@ -65,7 +106,7 @@ function cleanSwitch(b, old) {
   const unit = b.unit === '' || b.unit == null ? null : Number(b.unit);
   if (unit !== null && (!Number.isInteger(unit) || unit < 1 || unit > 99)) throw new Bad('Nomor unit harus 1-99');
   if (db.switches.some(s => s !== old && s.name === name && (s.unit ?? null) === unit)) throw new Bad('Switch dengan nama dan unit ini sudah ada. Isi nomor unit yang berbeda.');
-  const lost = Object.entries(old?.ports || {}).filter(([n, p]) => Number(n) > size && (p.status !== 'idle' || p.vlan || p.serverId || p.device || p.note)).map(([n]) => n);
+  const lost = Object.entries(old?.ports || {}).filter(([n, p]) => Number(n) > size && (p.status !== 'idle' || p.vlan || p.serverId || p.device || p.note || p.ip)).map(([n]) => n);
   if (lost.length) throw new Bad(`Port ${lost.slice(0, 8).join(', ')}${lost.length > 8 ? ' dan lainnya' : ''} masih berisi data. Kosongkan dulu sebelum mengurangi jumlah port.`);
   const ports = Object.fromEntries(Array.from({ length: size }, (_, i) => [i + 1, old?.ports[i + 1] || emptyPort()]));
   return { id: old?.id || crypto.randomUUID(), name, unit, model: text(b.model), ip: host(b.ip), size, ports };
@@ -217,12 +258,27 @@ const STATUS = { up: 'Active', idle: 'Non-active' };
 const VISIBILITY = { open: 'Terbuka', locked: 'Terkunci', hidden: 'Tersembunyi' };
 const serverName = id => db.servers.find(s => s.id === id)?.name || '';
 const swName = s => s.name + (s.unit ? ` unit ${s.unit}` : '');
+function ipRows() {
+  const out = [], add = (ip, ...r) => { if (net.isIPv4(ip || '') && !ip.startsWith('127.')) out.push([ip, '', ...r]); };
+  db.switches.forEach(s => add(s.ip, swName(s), 'Switch', '', ''));
+  db.servers.forEach(s => {
+    add(s.ip, s.name, 'Server', db.switches.flatMap(w => Object.entries(w.ports).filter(([, p]) => p.serverId === s.id).map(([n]) => `${swName(w)} port ${n}`)).join(', '), s.sample ? 'Data contoh' : '');
+    s.vms.forEach(v => add(v.ip, v.name, 'VM', `Di ${s.name}`, s.sample ? 'Data contoh' : ''));
+  });
+  db.switches.forEach(w => Object.entries(w.ports).forEach(([n, p]) => {
+    const s = db.servers.find(x => x.id === p.serverId);
+    if (s?.ip !== p.ip) add(p.ip, p.device || s?.name || '', 'Perangkat', `${swName(w)} port ${n}`, p.note);
+  }));
+  db.reserved.forEach(r => out.push([r.from, r.to === r.from ? '' : r.to, r.name, 'Dicatat', '', r.note]));
+  return out.sort((a, b) => ipNum(a[0]) - ipNum(b[0]));
+}
 function inventory() {
   const st = (ip, sample) => sample ? 'Data contoh' : !ip ? 'IP belum diisi' : { up: 'Hidup', down: 'Mati' }[live.get(ip)?.status] || 'Belum dicek';
   const vlan = id => db.vlans.find(v => v.id === id)?.name || '';
   return [
-    { name: 'Port', head: ['Switch', 'Model', 'Port', 'Status', 'VLAN', 'Nama VLAN', 'Server tujuan', 'IP server', 'Perangkat lain', 'Catatan'],
-      rows: db.switches.flatMap(s => Object.entries(s.ports).map(([n, p]) => [swName(s), s.model, Number(n), STATUS[p.status], p.vlan, vlan(p.vlan), serverName(p.serverId), db.servers.find(x => x.id === p.serverId)?.ip, p.device, p.note])) },
+    { name: 'Port', head: ['Switch', 'Model', 'Port', 'Status', 'VLAN', 'Nama VLAN', 'Terhubung ke', 'IP address', 'Catatan'],
+      rows: db.switches.flatMap(s => Object.entries(s.ports).map(([n, p]) => [swName(s), s.model, Number(n), STATUS[p.status], p.vlan, vlan(p.vlan), serverName(p.serverId) || p.device, p.ip || db.servers.find(x => x.id === p.serverId)?.ip, p.note])) },
+    { name: 'IP address', head: ['IP address', 'Sampai', 'Nama', 'Jenis', 'Lokasi', 'Catatan'], rows: ipRows() },
     { name: 'Server', head: ['Nama', 'IP', 'Status', 'Fungsi', 'Sistem', 'Lokasi', 'Port layanan', 'Jumlah VM'],
       rows: db.servers.map(s => [s.name, s.ip, st(s.ip, s.sample), s.role, s.os, s.location, s.services.join(', '), s.vms.length]) },
     { name: 'VM', head: ['Nama VM', 'IP', 'Status', 'Server', 'Fungsi', 'Sistem'],
@@ -258,7 +314,10 @@ async function mutate(method, parts, b) {
     if (!ports.length || ports.some(p => !Number.isInteger(p) || p < 1 || p > sw.size)) throw new Bad(`Nomor port harus 1-${sw.size}`);
     if (!['up', 'idle'].includes(b.status)) throw new Bad('Status port tidak valid');
     if (b.serverId && !db.servers.some(s => s.id === b.serverId)) throw new Bad('Server tidak ditemukan');
-    const p = { status: b.status, vlan: vlanId(b.vlan), serverId: b.serverId || null, device: text(b.device), note: text(b.note, 300) };
+    const p = { status: b.status, vlan: vlanId(b.vlan), serverId: b.serverId || null, device: text(b.device), note: text(b.note, 300), ip: ipv4(b.ip) };
+    if (p.ip && ports.length > 1) throw new Bad('Satu IP hanya untuk satu port');
+    // Port lain dari server atau perangkat yang sama boleh memakai IP yang sama (misalnya dua kabel digabung).
+    if (p.ip && sw.ports[ports[0]].ip !== p.ip) assertFree(p.ip, o => o.port === `${sw.id}:${ports[0]}` || (p.serverId && o.serverId === p.serverId) || sameName(o.name, p.device));
     ports.forEach(n => { sw.ports[n] = { ...p }; });
   } else if (route === 'POST switches') {
     db.switches.push(cleanSwitch(b));
@@ -276,12 +335,19 @@ async function mutate(method, parts, b) {
   } else if (route === 'DELETE servers') {
     db.servers = db.servers.filter(s => s.id !== id);
     db.switches.forEach(s => Object.values(s.ports).forEach(p => { if (p.serverId === id) p.serverId = null; }));
+  } else if (route === 'POST reserved') {
+    db.reserved.push(cleanReserved(b));
+  } else if (route === 'PUT reserved' || route === 'DELETE reserved') {
+    const i = db.reserved.findIndex(r => r.id === id);
+    if (i < 0) throw new Bad('Catatan IP tidak ditemukan');
+    if (method === 'PUT') db.reserved[i] = cleanReserved(b, id);
+    else db.reserved.splice(i, 1);
   } else if (route === 'PUT vlans') {
     const list = (Array.isArray(b.vlans) ? b.vlans : []).map(v => {
       const n = vlanId(v.id);
       if (!n) throw new Bad('Nomor VLAN wajib diisi');
-      const out = { id: n, name: text(v.name), subnet: text(v.subnet, 60) };
       const old = db.vlans.find(o => o.id === n);
+      const out = { id: n, name: text(v.name), subnet: subnet(v.subnet, old?.subnet) };
       if (old?.sample && old.name === out.name && old.subnet === out.subnet) out.sample = true;
       return out;
     });
@@ -292,7 +358,7 @@ async function mutate(method, parts, b) {
     db.servers = db.servers.filter(s => !s.sample);
     db.vlans = db.vlans.filter(v => !v.sample);
     db.switches.forEach(s => Object.values(s.ports).forEach(p => {
-      if (p.sample) { p.status = 'idle'; p.vlan = null; p.serverId = null; p.device = ''; delete p.sample; }
+      if (p.sample) { p.status = 'idle'; p.vlan = null; p.serverId = null; p.device = ''; p.ip = ''; delete p.sample; }
       if (gone.has(p.serverId)) p.serverId = null;
     }));
   } else return false;

@@ -81,18 +81,26 @@ main{padding:28px 32px 48px;max-width:1720px;margin:auto}
 .uname span{display:block;font-size:12px;line-height:1.35;color:var(--metal-soft)}
 .uname .st{color:var(--metal-ink)}
 .groups{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
-.group{display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(2,35px);grid-auto-flow:column;gap:3px;padding:4px;background:var(--slot);border-radius:4px}
-.port{border:1px solid #485755;padding:0;min-width:0;border-radius:4px;background:#1a2423;color:#93a5a2;font:600 14px/1 var(--label)}
-.port.up{background:#2fae58;border-color:#2fae58;color:#04160a}
-.port:hover{border-color:#fff;color:#fff}
-.port.up:hover{background:#3fc46a;color:#04160a}
+.group{display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(2,50px);grid-auto-flow:column;gap:3px;padding:4px;background:var(--slot);border-radius:4px}
+:root{--jack:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 36'%3E%3Crect x='.5' y='.5' width='43' height='35' rx='3' fill='%23c9d1cf' stroke='%237f8d8a'/%3E%3Crect x='3' y='2.500' width='7' height='4.500' rx='1' fill='%235b6765'/%3E%3Crect x='34' y='2.500' width='7' height='4.500' rx='1' fill='%235b6765'/%3E%3Cpath d='M5 11H11V7H15V4H29V7H33V11H39V32H5Z' fill='%230a0f0e'/%3E%3Cpath d='M11.5 32v-8' stroke='%23d9a93f' stroke-width='1.500'/%3E%3Cpath d='M14.5 32v-8' stroke='%23d9a93f' stroke-width='1.500'/%3E%3Cpath d='M17.5 32v-8' stroke='%23d9a93f' stroke-width='1.500'/%3E%3Cpath d='M20.5 32v-8' stroke='%23d9a93f' stroke-width='1.500'/%3E%3Cpath d='M23.5 32v-8' stroke='%23d9a93f' stroke-width='1.500'/%3E%3Cpath d='M26.5 32v-8' stroke='%23d9a93f' stroke-width='1.500'/%3E%3Cpath d='M29.5 32v-8' stroke='%23d9a93f' stroke-width='1.500'/%3E%3Cpath d='M32.5 32v-8' stroke='%23d9a93f' stroke-width='1.500'/%3E%3C/svg%3E");--jack-on:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 36'%3E%3Crect x='.5' y='.5' width='43' height='35' rx='3' fill='%23c9d1cf' stroke='%237f8d8a'/%3E%3Crect x='3' y='2.500' width='7' height='4.500' rx='1' fill='%2335e06f'/%3E%3Crect x='34' y='2.500' width='7' height='4.500' rx='1' fill='%2335e06f'/%3E%3Cpath d='M5 11H11V7H15V4H29V7H33V11H39V32H5Z' fill='%230a0f0e'/%3E%3Cpath d='M7 13H13V9H17V6H27V9H31V13H37V31H7Z' fill='%232fae58'/%3E%3Cpath d='M17 6H27V14H17Z' fill='%237be39c'/%3E%3Crect x='13' y='17' width='18' height='14' rx='3' fill='%231c7a3b'/%3E%3Crect x='17' y='20' width='10' height='11' rx='2' fill='%230f4f25'/%3E%3C/svg%3E")}
+.port{border:0;padding:2px 0;min-width:0;border-radius:5px;background:none;color:var(--metal-soft);display:flex;flex-direction:column;align-items:center;gap:3px;font:600 12px/1 var(--label)}
+.port .jack{width:100%;flex:1;min-height:0;background:var(--jack) center/contain no-repeat;position:relative}
+.port.up .jack{background-image:var(--jack-on)}
+.port.up{color:#fff}
+/* baris bawah dibalik, seperti di switch asli */
+.port:nth-child(even){flex-direction:column-reverse}
+.port:nth-child(even) .jack{transform:scaleY(-1)}
+.port:hover{background:#ffffff1f;color:#fff}
+.port.add:hover .jack::after{content:"+";position:absolute;inset:0;display:grid;place-items:center;font:700 25px/1 var(--label);color:#fff;text-shadow:0 0 5px #000,0 0 5px #000}
 .port.dim{opacity:.18}
-.port.sel{outline:3px solid #ff9a57;outline-offset:1px;z-index:1}
+.port.sel{outline:3px solid #ff9a57;outline-offset:0;background:#ffffff1f;color:#fff;z-index:1}
 .port:focus-visible{outline-color:#fff;outline-offset:1px;z-index:2}
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px}
 .legend span{display:flex;align-items:center;gap:7px}
-.legend i{width:15px;height:15px;border-radius:3px;background:#1a2423;border:1px solid #485755}
-.legend i.on{background:#2fae58;border-color:#2fae58}
+.legend i{width:27px;height:22px;background:var(--jack) center/contain no-repeat}
+.legend i.on{background-image:var(--jack-on)}
+
+.popacts{display:flex;gap:8px}.popacts .main{flex:1;padding:9px}
 
 /* kotak port */
 .pop{position:absolute;z-index:25;width:300px;background:var(--card);border:1px solid var(--edge);border-radius:12px;box-shadow:0 16px 50px #0007}
@@ -284,6 +292,8 @@ dialog h2{font-size:23px}
 .wire.flow{display:none}
 @media(prefers-reduced-motion:no-preference){
   .port{transition:opacity .15s}
+  .port.plug .jack{animation:plug .45s cubic-bezier(.2,.9,.3,1)}
+  @keyframes plug{from{scale:1.6;opacity:.2}}
   .wire.flow{display:inline;stroke:var(--flow);stroke-width:3;stroke-dasharray:2 34;stroke-linecap:round;animation:flow 1.6s linear infinite}
   @keyframes flow{to{stroke-dashoffset:-36}}
 }

@@ -100,12 +100,15 @@ function setPort(sw, n, patch) {
   const { status, vlan, serverId, device, note } = sw.ports[n];
   return api('PUT', 'ports', { status, vlan, serverId, device, note, ...patch, switchId: sw.id, ports: [n] }).catch(e => showError('Port gagal disimpan', e));
 }
+function clearPort(sw, n) {
+  openForm(`Lepas ${swLabel(sw)} port ${n}?`, [h('p', {}, 'Isi port ini dihapus dan statusnya menjadi Non-active.')], () => api('PUT', 'ports', { switchId: sw.id, ports: [n], status: 'idle' }), { ok: 'Lepas' });
+}
 function portMenu(e, sw, n) {
   const p = sw.ports[n], title = `${swLabel(sw)} port ${n}`;
   openMenu(e, title, [
-    ['Ubah isi port', () => openPort(sw, n, portEl(sw.id, n))],
+    [isEmpty(p) ? 'Tambah koneksi' : 'Ubah isi port', () => openPort(sw, n, portEl(sw.id, n))],
     p.status === 'idle' ? ['Jadikan Active', () => setPort(sw, n, { status: 'up' })] : ['Jadikan Non-active', () => setPort(sw, n, { status: 'idle' })],
-    (p.vlan || p.serverId || p.device || p.note) && ['Hapus isi port', () => openForm(`Hapus isi ${title}?`, [h('p', {}, 'Isi port ini dihapus dan statusnya menjadi Non-active.')], () => api('PUT', 'ports', { switchId: sw.id, ports: [n], status: 'idle' }), { ok: 'Hapus isi port' }), 'danger'],
+    !isEmpty(p) && ['Lepas koneksi', () => clearPort(sw, n), 'danger'],
   ]);
 }
 const switchMenu = (e, sw) => openMenu(e, swLabel(sw), [
@@ -330,11 +333,14 @@ function goPort(sw, n) {
   if (n && el) openPort(sw, n, el);
 }
 
+const isEmpty = p => p.status === 'idle' && !p.vlan && !p.serverId && !p.device && !p.note;
 function portBtn(sw, n) {
   const p = sw.ports[n], s = serverById(p.serverId), on = p.status !== 'idle';
-  const b = h('button.port' + (on ? '.up' : ''), { type: 'button', 'data-port': `${sw.id}:${n}`, 'aria-haspopup': 'dialog' }, String(n));
+  const b = h('button.port' + (on ? '.up' : ''), { type: 'button', 'data-port': `${sw.id}:${n}`, 'aria-haspopup': 'dialog' }, h('span.no', {}, String(n)), h('span.jack'));
+  if (on && ui.plug === `${sw.id}:${n}`) b.classList.add('plug');
   if (!matches(sw, n, p)) b.classList.add('dim');
-  const info = [`Port ${n}: ${STATUS[p.status]}`, p.vlan && `VLAN ${p.vlan} ${vlanName(p.vlan)}`.trim(), s?.name || p.device, p.note].filter(Boolean);
+  if (isEmpty(p)) b.classList.add('add');
+  const info = [`Port ${n}: ${STATUS[p.status]}`, p.vlan && `VLAN ${p.vlan} ${vlanName(p.vlan)}`.trim(), s?.name || p.device, p.note, isEmpty(p) && 'Klik untuk menambah'].filter(Boolean);
   b.setAttribute('aria-label', `${swLabel(sw)}, ${info.join(', ')}`);
   b.addEventListener('pointermove', e => { if (!pop) showTip(info.join('\n'), e.clientX, e.clientY); });
   b.addEventListener('pointerleave', hideTip);
@@ -375,30 +381,27 @@ function statusToggle(value) {
 }
 function openPort(sw, n, anchor) {
   closePort(); closeMenu(); hideTip();
-  const p = sw.ports[n], s = serverById(p.serverId), filled = p.vlan || p.serverId || p.device || p.note;
+  const p = sw.ports[n], s = serverById(p.serverId), blank = isEmpty(p);
   const st = statusToggle(p.status), link = linkField(p), err = h('p.err', { role: 'alert' });
-  let touched = false;
   const form = h('form', {},
-    h('div.pophead', {}, h('div', {}, h('b', {}, `Port ${n}`), h('span.soft', {}, swLabel(sw))), h('button.x', { type: 'button', 'aria-label': 'Tutup', onclick: () => closePort(true) }, '×')),
-    st.el,
-    field('VLAN', 'vlan', p.vlan, { type: 'number', min: 1, max: 4094, placeholder: 'Nomor VLAN', list: 'vlan-list' }), h('datalist', { id: 'vlan-list' }, db.vlans.map(v => h('option', { value: v.id }, v.name))),
+    h('div.pophead', {}, h('div', {}, h('b', {}, blank ? `Tambah ke port ${n}` : `Port ${n}`), h('span.soft', {}, swLabel(sw))), h('button.x', { type: 'button', 'aria-label': 'Tutup', onclick: () => closePort(true) }, '×')),
+    !blank && st.el,
     link.el,
     s && h('div.popinfo', {}, h('div.row', {}, h('button.linkish', { type: 'button', onclick: () => { closePort(); detail(s); } }, s.ip || s.name), statusEl(s.ip, s.sample)), s.vms.length > 0 && h('div.soft', {}, `VM: ${s.vms.map(v => v.name).join(', ')}`)),
+    field('VLAN', 'vlan', p.vlan, { type: 'number', min: 1, max: 4094, placeholder: 'Nomor VLAN', list: 'vlan-list' }), h('datalist', { id: 'vlan-list' }, db.vlans.map(v => h('option', { value: v.id }, v.name))),
     field('Catatan', 'note', p.note), err,
-    h('button.btn.main', {}, 'Simpan'));
+    h('div.popacts', {}, h('button.btn.main', {}, blank ? 'Tambah' : 'Simpan'), !blank && h('button.btn.danger', { type: 'button', onclick: () => { closePort(); clearPort(sw, n); } }, 'Lepas')));
   const me = pop = { el: h('div.pop', { role: 'dialog', 'aria-label': `${swLabel(sw)} port ${n}` }, form), sw: sw.id, n, dirty: false };
   me.save = async () => {
     if (!form.reportValidity()) return false;
     const d = Object.fromEntries(new FormData(form));
-    try { await api('PUT', 'ports', { switchId: sw.id, ports: [n], status: st.get(), vlan: d.vlan, note: d.note, ...link.read() }); me.dirty = false; return true; }
+    // Port kosong yang ditambah langsung Active.
+    const status = blank ? 'up' : st.get();
+    if (status === 'up' && p.status === 'idle') { ui.plug = `${sw.id}:${n}`; setTimeout(() => { ui.plug = null; }, 1200); }
+    try { await api('PUT', 'ports', { switchId: sw.id, ports: [n], status, vlan: d.vlan, note: d.note, ...link.read() }); me.dirty = false; return true; }
     catch (e) { err.textContent = e.message; return false; }
   };
-  form.addEventListener('input', e => {
-    me.dirty = true;
-    if (e.target === st.el) touched = true;
-    // Port kosong yang mulai diisi langsung dianggap active, kecuali statusnya sudah dipilih sendiri.
-    else if (!filled && !touched && e.target.value.trim()) st.set('up');
-  });
+  form.addEventListener('input', () => { me.dirty = true; });
   form.addEventListener('submit', async e => { e.preventDefault(); if (await me.save() && pop === me) closePort(true); });
   me.el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closePort(true); } });
   document.body.append(me.el);
@@ -406,7 +409,7 @@ function openPort(sw, n, anchor) {
   const below = a.bottom + 10 + r.height <= innerHeight || a.top - 10 - r.height < 0;
   me.el.style.left = Math.max(8, Math.min(a.left + a.width / 2 - r.width / 2, innerWidth - r.width - 24)) + scrollX + 'px';
   me.el.style.top = (below ? a.bottom + 10 : a.top - 10 - r.height) + scrollY + 'px';
-  paintSel(); form.querySelector('.seg [aria-pressed=true]').focus({ preventScroll: true });
+  paintSel(); form.querySelector(blank && innerWidth > 860 ? '[name=link]' : 'button').focus({ preventScroll: true });
 }
 document.addEventListener('pointerdown', e => { if (pop && !pop.dirty && !pop.el.contains(e.target) && !e.target.closest('.port, dialog')) closePort(); });
 function rack() {

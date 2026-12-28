@@ -29,7 +29,7 @@ const VLAN_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0a
 
 /* ---------- state ---------- */
 let db = null, live = { hosts: {}, events: [], lastCheck: null }, online = false;
-const ui = { view: 'home', q: '', focusServer: null, ipNet: null, ipBlock: 0, ipQ: '' };
+const ui = { view: 'home', q: '', focusServer: null, srvQ: '', ipNet: null, ipBlock: 0, ipQ: '' };
 let binds = []; // bagian halaman yang diperbarui tiap hasil ping, tanpa menggambar ulang semuanya
 const bind = fn => { binds.push(fn); fn(); };
 let onResize = null;
@@ -350,13 +350,14 @@ function portBtn(sw, n) {
 }
 
 /* ---------- kotak port: lihat dan ubah di tempat ---------- */
-let pop = null; // {el, sw, n, dirty, save}
+let pop = null; // kotak port atau VM yang terbuka: {el, view, back, dirty, save, ...}
 const portEl = (id, n) => document.querySelector(`[data-port="${id}:${n}"]`);
 function paintSel() { document.querySelectorAll('.port').forEach(b => b.classList.toggle('sel', !!pop && b.dataset.port === `${pop.sw}:${pop.n}`)); }
 function closePort(refocus) {
   if (!pop) return;
-  const { el, sw, n } = pop; pop = null; el.remove(); paintSel();
-  if (refocus) portEl(sw, n)?.focus();
+  const { el, back } = pop; pop = null; el.remove(); paintSel();
+  document.querySelectorAll('.slot.sel').forEach(x => x.classList.remove('sel'));
+  if (refocus) back();
 }
 // Isian yang belum disimpan pada port sebelumnya disimpan dulu sebelum pindah.
 async function switchPort(id, n) {
@@ -379,6 +380,13 @@ function statusToggle(value) {
   const el = h('div.seg.wide', { role: 'group', 'aria-label': 'Status port' }, btns); set(v);
   return { el, set, get: () => v };
 }
+function placePop(el, anchor) {
+  document.body.append(el);
+  const a = anchor.getBoundingClientRect(), r = el.getBoundingClientRect();
+  const below = a.bottom + 10 + r.height <= innerHeight || a.top - 10 - r.height < 0;
+  el.style.left = Math.max(8, Math.min(a.left + a.width / 2 - r.width / 2, innerWidth - r.width - 24)) + scrollX + 'px';
+  el.style.top = (below ? a.bottom + 10 : a.top - 10 - r.height) + scrollY + 'px';
+}
 function openPort(sw, n, anchor) {
   closePort(); closeMenu(); hideTip();
   const p = sw.ports[n], s = serverById(p.serverId), blank = isEmpty(p);
@@ -399,7 +407,7 @@ function openPort(sw, n, anchor) {
     h('div.f', {}, h('div.row', {}, h('label', { for: 'pop-ip' }, 'IP address'), find), ipIn),
     field('Catatan', 'note', p.note), err,
     h('div.popacts', {}, h('button.btn.main', {}, blank ? 'Tambah' : 'Simpan'), !blank && h('button.btn.danger', { type: 'button', onclick: () => { closePort(); clearPort(sw, n); } }, 'Lepas')));
-  const me = pop = { el: h('div.pop', { role: 'dialog', 'aria-label': `${swLabel(sw)} port ${n}` }, form), sw: sw.id, n, dirty: false };
+  const me = pop = { el: h('div.pop', { role: 'dialog', 'aria-label': `${swLabel(sw)} port ${n}` }, form), sw: sw.id, n, view: 'switch', dirty: false, back: () => portEl(sw.id, n)?.focus() };
   me.save = async () => {
     if (!form.reportValidity()) return false;
     const d = Object.fromEntries(new FormData(form));
@@ -416,14 +424,10 @@ function openPort(sw, n, anchor) {
   form.addEventListener('input', () => { me.dirty = true; offer(); });
   form.addEventListener('submit', async e => { e.preventDefault(); if (await me.save() && pop === me) closePort(true); });
   me.el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closePort(true); } });
-  document.body.append(me.el);
-  const a = anchor.getBoundingClientRect(), r = me.el.getBoundingClientRect();
-  const below = a.bottom + 10 + r.height <= innerHeight || a.top - 10 - r.height < 0;
-  me.el.style.left = Math.max(8, Math.min(a.left + a.width / 2 - r.width / 2, innerWidth - r.width - 24)) + scrollX + 'px';
-  me.el.style.top = (below ? a.bottom + 10 : a.top - 10 - r.height) + scrollY + 'px';
+  placePop(me.el, anchor);
   paintSel(); form.querySelector(blank && innerWidth > 860 ? '[name=link]' : 'button').focus({ preventScroll: true });
 }
-document.addEventListener('pointerdown', e => { if (pop && !pop.dirty && !pop.el.contains(e.target) && !e.target.closest('.port, dialog')) closePort(); });
+document.addEventListener('pointerdown', e => { if (pop && !pop.dirty && !pop.el.contains(e.target) && !e.target.closest('.port, .slot, dialog')) closePort(); });
 function rack() {
   if (!db.switches.length) return h('p.empty', {}, 'Belum ada switch. Klik "Tambah switch" untuk mulai.');
   return h('div.rackwrap', { id: 'rack' }, h('div.rack', {}, db.switches.map(sw => {
@@ -434,11 +438,6 @@ function rack() {
       h('div.groups', {}, Array.from({ length: Math.ceil(sw.size / 12) }, (_, g) =>
         h('div.group', {}, Array.from({ length: Math.min(12, sw.size - g * 12) }, (_, i) => portBtn(sw, g * 12 + i + 1))))));
   })));
-}
-function vmBox(v, sample) {
-  const el = h('div.vm', {}, h('b', {}, v.name), h('div.num', {}, v.ip || 'IP belum diisi'), h('div.soft', {}, [v.role, v.os].filter(Boolean).join(', ')), statusEl(v.ip, sample));
-  bind(() => { el.className = 'vm ' + statusOf(v.ip, sample).c; });
-  return el;
 }
 function viewSwitch() {
   const all = db.switches.flatMap(s => Object.values(s.ports)), on = all.filter(p => p.status !== 'idle').length;
@@ -458,79 +457,6 @@ function viewSwitch() {
     h('div.bar', {}, h('h1.big', {}, 'Switch'), h('div.legend', {}, h('span', {}, h('i.on'), `Active (${on})`), h('span', {}, h('i'), `Non-active (${all.length - on})`)), hit,
       h('span.end'), search, h('button.btn.main', { type: 'button', onclick: () => editSwitch() }, 'Tambah switch')),
     rack(),
-  ];
-}
-
-/* ---------- halaman server ---------- */
-function spark(ip) {
-  const W = 360, H = 46;
-  const now = h('b.num'), el = svg('svg', { class: 'spark', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': 'Grafik waktu respons ping' });
-  let hist = [];
-  const draw = hover => {
-    const e = live.hosts[ip]; hist = e?.history || [];
-    const off = 60 - hist.length, x = i => (i + off) * (W / 59);
-    const max = Math.max(5, ...hist.map(p => p.ms || 0)), y = v => H - 3 - (v / max) * (H - 10);
-    el.replaceChildren(svg('line', { x1: 0, x2: W, y1: H - 1, y2: H - 1, style: 'stroke:var(--line)', 'vector-effect': 'non-scaling-stroke' }));
-    let d = '', pen = false;
-    hist.forEach((p, i) => {
-      if (p.ms == null) { pen = false; el.append(svg('line', { x1: x(i), x2: x(i), y1: 4, y2: H - 1, style: 'stroke:var(--down)', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' })); return; }
-      d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.ms).toFixed(1)}`; pen = true;
-    });
-    if (d) el.append(svg('path', { d, fill: 'none', style: 'stroke:var(--chart)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
-    if (hover != null && hist[hover]) el.append(svg('line', { x1: x(hover), x2: x(hover), y1: 0, y2: H, style: 'stroke:var(--ink)', 'vector-effect': 'non-scaling-stroke' }));
-    const last = hist.at(-1);
-    now.textContent = !last ? live.interval === 0 ? 'Dimatikan' : 'Menunggu' : last.ms == null ? 'Tidak ada balasan' : `${last.ms < 1 ? '<1' : Math.round(last.ms)} ms (puncak ${Math.max(1, Math.round(Math.max(...hist.map(p => p.ms || 0))))} ms)`;
-  };
-  el.addEventListener('pointermove', e => {
-    if (!hist.length) return;
-    const r = el.getBoundingClientRect(), i = Math.max(0, Math.min(hist.length - 1, Math.round((e.clientX - r.left) / r.width * 59) - (60 - hist.length)));
-    draw(i); const p = hist[i];
-    showTip(`${p.ms == null ? 'Tidak ada balasan' : (p.ms < 1 ? '<1' : Math.round(p.ms)) + ' ms'}\n${clock(p.at)}`, e.clientX, e.clientY);
-  });
-  el.addEventListener('pointerleave', () => { hideTip(); draw(); });
-  bind(() => draw());
-  return h('div', {}, h('div.sparkhead', {}, 'Respons ping', now), el);
-}
-function serverCard(s) {
-  const links = portsOf(s.id), svc = h('dd');
-  if (s.services.length) bind(() => {
-    svc.replaceChildren(...s.services.map(p => { const v = live.hosts[s.ip]?.services?.[p]; const ok = s.sample ? null : v; return h('span.st' + (ok === true ? '.up' : ok === false ? '.down' : ''), { style: 'margin-right:12px' }, `${p} ${ok === true ? 'terbuka' : ok === false ? 'tertutup' : 'tidak dicek'}`); }));
-  });
-  const fact = (k, v) => v && [h('dt', {}, k), v.nodeType ? v : h('dd', {}, v)];
-  return h('article.srv', { 'data-server': s.id },
-    h('div.chassis', {}, h('div.bays', { 'aria-hidden': 'true' }, Array.from({ length: 8 }, () => h('i'))),
-      h('div.who', {}, h('h3', {}, s.name, ' ', tag(s)), h('div.ip.num', {}, s.ip || 'IP belum diisi')), h('div.unit-st', {}, darkStatus(s))),
-    h('div.inner', {},
-      h('dl.facts', {}, fact('Fungsi', s.role), fact('Sistem', s.os), fact('Lokasi', s.location), s.services.length ? fact('Layanan', svc) : null),
-      !s.sample && s.ip && spark(s.ip),
-      !s.sample && s.ip && uptimeLine(s.ip),
-      h('h4', {}, `VM (${s.vms.length})`),
-      s.vms.length ? h('div.vmgrid', {}, s.vms.map(v => vmBox(v, s.sample))) : h('p.soft', {}, 'Tidak ada VM.'),
-      h('h4', {}, 'Terhubung ke port'),
-      links.length ? h('div.chips', {}, links.map(l => h('button', { type: 'button', onclick: () => goPort(l.sw, l.n) }, `${swLabel(l.sw)} port ${l.n}`))) : h('p.soft', {}, 'Belum ada port yang diarahkan ke server ini.'),
-      h('div.foot', {}, !s.sample && s.ip && h('button.btn', { type: 'button', onclick: () => detail(s) }, 'Riwayat'), h('button.btn', { type: 'button', onclick: () => goVault(s) }, 'Credential'), h('button.btn', { type: 'button', onclick: () => editServer(s) }, 'Edit server dan VM'))));
-}
-function darkStatus(s) { const e = statusEl(s.ip, s.sample); bind(() => { e.style.color = e.classList.contains('down') ? '' : 'inherit'; }); return e; }
-function uptimeLine(ip) {
-  const b = h('b.num');
-  bind(() => { b.textContent = pctText(live.hosts[ip]?.uptime); });
-  return h('div.sparkhead', { style: 'margin-top:8px' }, 'Hidup dalam 24 jam terakhir', b);
-}
-function viewServer() {
-  const rows = db.servers.flatMap(s => [{ ...s, kind: 'Server', srv: s }, ...s.vms.map(v => ({ ...v, kind: 'VM', host: s.name, srv: s }))]);
-  const sum = h('span.big.num');
-  bind(() => {
-    const st = rows.filter(r => !r.srv.sample && r.ip).map(r => statusOf(r.ip).c);
-    const down = st.filter(c => c === 'down').length;
-    sum.textContent = live.interval === 0 ? 'Ping sedang dimatikan' : `${st.filter(c => c === 'up').length} dari ${st.length} server dan VM hidup` + (down ? `, ${down} mati` : '');
-  });
-  if (ui.focusServer) { const id = ui.focusServer; ui.focusServer = null; queueMicrotask(() => { const c = [...document.querySelectorAll('.srv')].find(x => x.dataset.server === id); c?.scrollIntoView({ block: 'center' }); c?.classList.add('flash'); setTimeout(() => c?.classList.remove('flash'), 2000); }); }
-  return [
-    h('div.bar', {}, sum, h('button.btn.main.end', { type: 'button', onclick: () => editServer() }, 'Tambah server')),
-    db.servers.length ? h('div.cards', {}, db.servers.map(serverCard)) : h('p.empty', {}, 'Belum ada server. Klik "Tambah server" untuk mulai memantau.'),
-    h('section', {}, h('h2', {}, 'Daftar IP'), h('div.tablewrap', {}, h('table', {}, h('thead', {}, h('tr', {}, ['Status', 'Nama', 'IP', 'Jenis', 'Berjalan di', 'Fungsi', 'Sistem'].map(t => h('th', {}, t)))),
-      h('tbody', {}, rows.map(r => h('tr', {}, h('td', {}, statusEl(r.ip, r.srv.sample)), h('td', {}, h('b', {}, r.name), ' ', tag(r.srv)), h('td.num', {}, r.ip || '-'), h('td', {}, r.kind), h('td', {}, r.host || '-'), h('td', {}, r.role || '-'), h('td', {}, r.os || '-'))))))),
-    h('section', {}, h('h2', {}, 'Riwayat mati dan hidup'), eventList(30)),
   ];
 }
 
@@ -556,7 +482,7 @@ function openForm(title, fields, onsave, { del, ok = 'Simpan' } = {}) {
   const err = h('p.err', { role: 'alert' });
   const run = async fn => { err.textContent = ''; try { await fn(); dlg.close(); } catch (e) { err.textContent = e.message; } };
   const form = h('form', { onsubmit: e => { e.preventDefault(); run(() => onsave(Object.fromEntries(new FormData(form)))); } },
-    h('h2', {}, title), fields, err,
+    title.nodeType ? title : h('h2', {}, title), fields, err,
     h('div.acts', {}, del && h('button.btn.danger', { type: 'button', onclick: del }, 'Hapus'), h('button.btn', { type: 'button', onclick: () => dlg.close() }, 'Batal'), h('button.btn.main', {}, ok)));
   dlg.className = '';
   dlg.replaceChildren(form);
@@ -600,17 +526,6 @@ function rowsEditor(cls, cols, items, addText) {
   return { el: h('div', {}, box, h('button.btn', { type: 'button', onclick: () => add().querySelector('input').focus() }, addText)),
     read: () => [...box.children].map(r => Object.fromEntries([...r.querySelectorAll('input')].map(i => [i.dataset.k, i.value.trim()]))).filter(o => Object.values(o).some(Boolean)) };
 }
-function editServer(s) {
-  const vms = rowsEditor('', [['name', 'Nama VM'], ['ip', 'IP'], ['os', 'Sistem'], ['role', 'Fungsi']], s?.vms || [], 'Tambah VM');
-  openForm(s ? `Edit ${s.name}` : 'Tambah server', [
-    s?.sample && h('p.soft', {}, 'Ini data contoh. Setelah disimpan, server ini dianggap asli dan mulai di-ping.'),
-    h('div.two', {}, field('Nama server', 'name', s?.name, { required: true }), field('IP atau hostname', 'ip', s?.ip)),
-    h('div.two', {}, field('Fungsi', 'role', s?.role), field('Sistem', 'os', s?.os)),
-    h('div.two', {}, field('Lokasi', 'location', s?.location), field('Port layanan yang dicek', 'services', s?.services.join(', '), {}, 'Contoh: 443, 3389')),
-    h('div.f', {}, 'VM di dalam server', vms.el),
-  ], d => api(s ? 'PUT' : 'POST', 'servers' + (s ? '/' + s.id : ''), { ...d, vms: vms.read() }),
-  { del: s && (() => openForm(`Hapus ${s.name}?`, [h('p', {}, `Server ini dan ${s.vms.length} VM di dalamnya akan dihapus. Port yang mengarah ke sini menjadi kosong tujuannya.`)], () => api('DELETE', 'servers/' + s.id), { ok: 'Hapus server' })) });
-}
 function editVlans() {
   const r = rowsEditor('.v3', [['id', 'Nomor'], ['name', 'Nama'], ['subnet', 'Subnet, contoh 192.168.70.0/24']], db.vlans, 'Tambah VLAN');
   openForm('Daftar VLAN', [r.el], () => api('PUT', 'vlans', { vlans: r.read() }));
@@ -623,11 +538,11 @@ const ICONS = {
   ip: 'M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z',
   vlan: 'M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5', vault: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',
 };
-const VIEWS = { home: ['Ringkasan', viewHome], switch: ['Switch', viewSwitch], server: ['Server dan VM', viewServer], map: ['Peta jaringan', viewMap], ip: ['IP Address', () => viewIp()], vlan: ['VLAN', viewVlan], vault: ['Credential', () => viewVault()] };
+const VIEWS = { home: ['Ringkasan', viewHome], switch: ['Switch', viewSwitch], server: ['Server dan VM', () => viewServer()], map: ['Peta jaringan', viewMap], ip: ['IP Address', () => viewIp()], vlan: ['VLAN', viewVlan], vault: ['Credential', () => viewVault()] };
 const navIcon = k => { const e = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); e.append(svg('path', { d: ICONS[k] })); return e; };
 function render() {
   if (!db) return;
-  if (pop && ui.view !== 'switch') closePort();
+  if (pop && ui.view !== pop.view) closePort();
   binds = []; onResize = null; hideTip(); closeMenu();
   const scroll = $('#rack')?.scrollLeft || 0;
   $('#tabs').replaceChildren(...Object.entries(VIEWS).map(([k, [t]]) => h('button', { type: 'button', 'aria-current': ui.view === k && 'page', onclick: () => { if (k === 'vault') vlt.q = ''; ui.view = k; render(); scrollTo(0, 0); } }, navIcon(k), t, k === 'server' && navBadge())));

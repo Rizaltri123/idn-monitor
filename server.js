@@ -80,6 +80,16 @@ function assertFree(ip, mine) {
   if (o) throw new Bad(`IP ${ip} sudah dipakai ${[o.name, o.at && `(${o.at})`].filter(Boolean).join(' ')}`);
 }
 const sameName = (a, b) => !!a && a.toLowerCase() === String(b).toLowerCase();
+// Hanya IP yang baru diisi yang diperiksa, supaya data lama yang terlanjur dobel tetap bisa diedit.
+function assertServerIps(s, old) {
+  const before = old ? [old, ...old.vms].map(x => x.ip) : [], seen = new Set();
+  for (const x of [s, ...s.vms]) {
+    if (!net.isIPv4(x.ip) || x.ip.startsWith('127.')) continue;
+    if (seen.has(x.ip) && before.filter(ip => ip === x.ip).length < 2) throw new Bad(`IP ${x.ip} dipakai dua kali di ${s.name}`);
+    seen.add(x.ip);
+    if (!before.includes(x.ip)) assertFree(x.ip, o => o.serverId === s.id || sameName(o.name, x.name));
+  }
+}
 function cleanReserved(b, id) {
   const name = text(b.name), from = ipv4(b.from), to = ipv4(b.to) || from;
   if (!name) throw new Bad('Nama wajib diisi');
@@ -327,11 +337,15 @@ async function mutate(method, parts, b) {
     if (method === 'PUT') db.switches[i] = cleanSwitch(b, db.switches[i]);
     else db.switches.splice(i, 1);
   } else if (route === 'POST servers') {
-    db.servers.push(cleanServer(b, crypto.randomUUID()));
+    const s = cleanServer(b, crypto.randomUUID());
+    assertServerIps(s);
+    db.servers.push(s);
   } else if (route === 'PUT servers') {
     const i = db.servers.findIndex(s => s.id === id);
     if (i < 0) throw new Bad('Server tidak ditemukan');
-    db.servers[i] = cleanServer(b, id);
+    const s = cleanServer(b, id);
+    assertServerIps(s, db.servers[i]);
+    db.servers[i] = s;
   } else if (route === 'DELETE servers') {
     db.servers = db.servers.filter(s => s.id !== id);
     db.switches.forEach(s => Object.values(s.ports).forEach(p => { if (p.serverId === id) p.serverId = null; }));

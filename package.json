@@ -8,5 +8,6 @@
   },
   "engines": {
     "node": ">=22.13"
-  }
+  },
+  "main": "server.js"
 }

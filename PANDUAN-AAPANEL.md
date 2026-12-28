@@ -19,7 +19,7 @@ Skrip membuat folder data di `/www/idn-monitor-data` (di luar folder web), memin
 lalu menampilkan isian untuk langkah 4.
 
 ## 4. Tambah Node Project
-**Website > Node Project > Add Node project**, isi sesuai yang ditampilkan skrip: path, start command `start`, port `4100`, user `www`, Node 24.
+**Website > Node Project > Add Node project**, isi sesuai yang ditampilkan skrip: path, start command `start` (atau start file `server.js`), port `4100`, user `www`, Node 24.
 Isi domain, misalnya `monitor.kantor.com`.
 
 ## 5. Pasang SSL (wajib)

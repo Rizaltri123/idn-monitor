@@ -10,3 +10,6 @@ data-awal.db
 *.pem
 *.key
 node_modules/
+
+# Khusus komputer Windows; di aaPanel bisa salah terpilih sebagai start file
+start.bat

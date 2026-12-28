@@ -127,7 +127,7 @@ const serverMenu = (e, s) => openMenu(e, s.name, [['Buka detail dan riwayat', ()
 async function api(method, url, body = {}) {
   let r;
   try { r = await fetch('/api/' + url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
-  catch { throw new Error('Aplikasi server tidak merespons. Pastikan start.bat masih berjalan.'); }
+  catch { throw new Error('Aplikasi server tidak merespons. Pastikan aplikasinya masih berjalan.'); }
   if (r.status === 401) location.replace('/login.html');
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Gagal menyimpan');
 }

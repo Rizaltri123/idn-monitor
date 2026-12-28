@@ -8,7 +8,7 @@ const SHOW_SECONDS = 20;
 async function vapi(method, url = '', body) {
   let r;
   try { r = await fetch('/api/vault' + url, { method, headers: { 'Content-Type': 'application/json', 'X-Vault': vlt.token }, body: method === 'GET' ? undefined : JSON.stringify(body || {}) }); }
-  catch { throw new Error('Aplikasi server tidak merespons. Pastikan start.bat masih berjalan.'); }
+  catch { throw new Error('Aplikasi server tidak merespons. Pastikan aplikasinya masih berjalan.'); }
   if ((r.headers.get('content-type') || '').includes('spreadsheet')) return r.blob();
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { if (r.status === 401) { vlt.token = ''; vlt.shown = null; loadVault().catch(() => {}); } throw new Error(j.error || 'Gagal'); }
